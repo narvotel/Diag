@@ -1,0 +1,23 @@
+{
+  "name": "diagnosis-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build",
+    "type-check": "vue-tsc --noEmit",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@mbse/flow-canvas-vue": "file:../.deps/model-canvas",
+    "@mbse/studio-vue": "file:../.deps/studio-vue",
+    "vue": "3.5.44"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@vitejs/plugin-vue": "6.0.10",
+    "typescript": "5.9.3",
+    "vue-tsc": "2.2.12",
+    "vite": "7.3.7",
+    "@types/node": "22.18.0"
+  }
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "检修试验台",
+    "root": ".",
+    "module": "meter",
+    "exports": [
+      "Meter",
+      "Meter.read",
+      "correct",
+      "indicate",
+      "over"
+    ],
+    "include": []
+  }
+]

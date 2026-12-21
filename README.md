@@ -1,188 +1,159 @@
-# 诊断流程平台
+# Diag 诊断工作台
 
-把设备故障的排查经验画成流程图，发布成固定版本，按图执行。平台负责调用业务 Python 接口取数与判断，现场的处置由人完成，全过程留痕。
+**Diag** 是基于 **DesignSoft SDK** 构建的工程故障诊断流程编排、受管接口接入与可离线交付工作台。它与同产品线的 MBSE 建模工具共享 DesignSoft SDK 的前后端公共底座与统一工程设计语言，同时完整承载诊断领域独有的 9 类诊断节点、槽位链执行、多模式调度、历史回退、已发布接口画布图元化与纯 Python 独立代码包导出能力。
 
-- **不碰设备**：只读数据接口，动作由人对着设备做
-- **发布即冻结**：已经发布、正在使用的版本不受后续编辑影响
-- **全程可回查**：每次调用的参数、返回值、走的分支、人工选择和时间都有记录
-- **生成代码执行**：每个实例固定一份业务源码，生成独立 Python 程序后在后台运行
+---
 
-设计细节见 [docs/spec.md](docs/spec.md)，协作规则见 [AGENTS.md](AGENTS.md)，**部署到内网服务器上长期运行**看 [docs/deploy.md](docs/deploy.md)。
+## 核心特性
 
-- [用户手册](docs/user-manual.md)：从示例开始，完成工程登记、槽位配置、发布执行、人工待办与回退。
-- [开发者手册](docs/developer-manual.md)：普通 Python 模块接入契约、参数与展示映射、状态保存、生成执行及框架扩展入口。
-- 接入速查见[通用工程槽位接入](docs/slot-integration.md)。
+- **可视化诊断流程编排**
+  - 内置 9 类诊断领域节点（开始、分类、排查、排查动作、结论、处置措施、跳转、问题解决、上升）与 81 对严格连接规则实时校验。
+  - 支持节点类型无损转换（发布期自动裁剪无关字段）、多级目录树管理、协同编辑锁（首次修改自动检出 + 2 秒防抖暂存 + 管理员代存/丢弃）、版本冻结与流程包（ZIP + 内容寻址附件）导入导出。
+- **外部 Python 工程接入与 6 步受管接口封装**
+  - 在线登记/管理多个外部业务工程，支持为每个工程配置独立的 Python 解释器或虚拟环境（`venv`）。
+  - 自动探测 5 类调用形态（构造器、实例方法、模块函数、类方法、静态方法）及完整形参签名。
+  - 完整的 **授权工程 → 选择接口 → 端口映射 → 试跑验真 → 独立审核 → 发布版本** 受管治理闭环，管理员与审核员凭据分离。
+- **已发布接口画布图元化**
+  - 发布后的受管业务接口自动出现在设计页左侧「图元面板」的「已发布接口」分组中，支持「工程已发布」作用域筛选、关键词搜索与直接拖放到画布。
+  - 拖放非构造器接口自动生成合规「排查」节点并预绑受管槽位与公开默认值；若为实例方法且同工程存在唯一匹配构造器，自动一步挂载至开始节点（支持 `Ctrl+Z` 整体撤销）。
+  - 拖放构造器接口安全挂载至唯一开始节点，不重复创建开始节点，不覆盖已有同名对象配置。
+- **多模式诊断执行与实时回放**
+  - 支持 **自动串行**、**限额并行**、**纯手动诊断**（无需业务 Python）以及 **单向手动转自动**。
+  - 分类节点在自动模式下自动穿透、手动模式下提供人工选路；支持基于历史到访的**代次回退**与上游结果/拉取缓存复用。
+  - 执行页通过 **SSE 事件流**实时同步状态，清晰区分 **「排查失败（无匹配分支）」** 与 **「执行报错（接口异常挂起）」**，内置多图缩放查看器、带坐标轴与悬停读数的趋势曲线以及白名单附件安全预览。
+- **纯 Python 独立可运行离线包**
+  - 针对明确授权源码导出的工程，可将诊断实例导出为带 Ed25519 签名与 SHA-256 完整性清单的**纯 Python 工程包**（`flow.py` + `runtime/` + `configuration.json` + 冻结业务源码，零宿主二进制）。
+  - 脱离服务端后可直接在目标环境通过 `python flow.py --mode serial|parallel` 独立运行，行为与在线完全一致。
 
-示例工程：
+---
 
-- [composed-basic](examples/composed-basic/README.md)：最小可跑示例，两个普通工程。
-- [slot-showcase](examples/slot-showcase/README.md)：全功能示例，三个工程、五种展示、现场参数、跳转与并行分支。
-- [desktop-mvc](examples/desktop-mvc/README.md)：把一个 Tkinter 桌面应用的 Model 与 View 直接当处理、展示模块接入。
-- [code-export-standalone](examples/code-export-standalone/README.md)：无第三方依赖、无资源、无输入，用来查看导出的代码并在本地直接运行。
+## 双仓库架构（Diag 依赖独立 SDK 仓）
 
-## 快速开始
+本仓库为 **Diag 产品独立仓**，将 **DesignSoft SDK** 作为独立 GitHub 仓库依赖（不拷贝 SDK 源码入本仓）。本地开发与构建时，请将两个仓库克隆到**同一父目录**下并保持目录名为 `SDK` 与 `Diag`：
 
-### 用源码跑
-
-需要 Node 20.19+、pnpm、Python 3.11+。
-
-首次准备后端：
-
-```bash
-cd backend
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
+```text
+<workspace>/
+├── SDK/                 # DesignSoft SDK 独立仓库（需先构建前端包 dist/）
+│   ├── go/              # Diag go.mod 通过 replace => ../SDK/go 引用
+│   └── vue/packages/    # Diag prepare.ps1 从此处同步 model-canvas 与 studio-vue 的 dist/
+└── Diag/                # 本仓库
+    ├── *.go             # Go 本地宿主服务（目录、流程、工程、受管接口、调度、SSE、存储、离线打包）
+    ├── bridge.py        # 受管目标 Python 槽位执行桥
+    ├── portable/        # 离线独立纯 Python 运行时（flow.py / session.py）
+    ├── bench/           # 内置独立检修试验台示例模块与预置清单
+    ├── web/             # Vue 3 + TypeScript 前端工程
+    ├── docs/            # 规格文档、使用手册与批次验收索引
+    ├── prepare.ps1      # 从同级 ../SDK 同步前端发行包到 .deps/
+    ├── start.ps1        # 一键构建并启动脚本（Windows PowerShell）
+    └── verify.ps1       # 全链路构建与自动化验收脚本
 ```
 
-回到仓库根目录，装前端依赖并同时启动前后端：
+### SDK 复用关系一览
 
-```bash
-pnpm install
-pnpm dev
+| 层级 | 来源 | 能力范围 |
+|---|---|---|
+| 后端 Go 底座 | `../SDK/go` | 外部工程路径校验与发现（`catalog`）、受管接口封装治理（`studiocatalog`）、图规范与策略校验（`studiobridge` / `model`）、防漂移隔离执行（`target`）、Ed25519 签名归档（`packaging`） |
+| 前端组件底座 | `../SDK/vue/packages/*/dist` | 工作台外壳与图元面板（`@mbse/studio-vue`）、交互式/只读流程图画布（`@mbse/flow-canvas-vue`）、统一双主题与标准控件（`DsDialog` / `DsButton` / `DsInput` / `StudioFieldControl`） |
+| Diag 领域扩展 | 本仓库 | 9 类诊断节点与 81 对规则、多级目录树与编辑锁、诊断多模式调度与回退引擎、图形化槽位与实参编排、受管接口画布图元化、纯 Python 独立离线运行时 |
+
+---
+
+## 环境要求
+
+- **Go**：1.23 或更高版本（运行竞态检测 `go test -race` 需支持 cgo 的编译器）
+- **Node.js & pnpm**：Node.js 20+、`npm`（构建 SDK 前端包）与 `pnpm`（安装和构建 Diag 前端）
+- **Python**：3.10 或更高版本（用于运行内置示例或外部业务模块）
+- **Chrome / Chromium**：仅运行 Playwright 端到端浏览器测试时需要
+
+---
+
+## 从 GitHub 克隆并快速启动
+
+### 第 1 步：并列克隆 SDK 与 Diag 两个仓库
+
+```powershell
+mkdir DesignSoft
+cd DesignSoft
+git clone -b master https://github.com/sqlwmza/designsoft.git SDK
+git clone -b master https://github.com/sqlwmza/Diag_SDK.git Diag
+# （可选）切换到约定发布的 SDK 版本标签，例如：
+# git -C SDK checkout v0.1.0-rc.5
 ```
 
-前端 http://127.0.0.1:5173，后端 http://127.0.0.1:8000（接口文档 `/docs`）。开发态由启动脚本监控 `backend/app`，按 `mtime + size` 指纹判断源码是否真变，变了才重启后端；Windows 的改名、只读位等元数据变更不会误触发。生成代码目录 `data/executions` 不参与监控。设 `OLIVE_DEV_NO_RELOAD=1` 可关闭热重启，改完后端代码手动重启。
+### 第 2 步：构建 SDK 前端发行包（首次克隆必做）
 
-需要盯着应用日志时双击 `start-dev-logs.cmd`：它在启动前后端的同时另开一个窗口跟随 `backend/logs/app.log`。守护进程自己的重启原因写在 `backend/logs/dev-all.log`，后端启动时会把上次没跑完的实例点名记进 `app.log`。
+由于 SDK 仓库不提交构建产物 `dist/`，首次克隆后须先构建两个前端包：
 
-### 用离线包
-
-```bash
-backend/.venv/Scripts/python scripts/build_bundle.py
+```powershell
+npm --prefix SDK/vue/packages/model-canvas ci
+npm --prefix SDK/vue/packages/model-canvas run build
+npm --prefix SDK/vue/packages/studio-vue ci
+npm --prefix SDK/vue/packages/studio-vue run build
 ```
 
-产物是 `deploy/olive-win64-<日期>.zip`，拷到目标机器解压后：
+### 第 3 步：一键构建并启动 Diag（内置示例）
 
-1. 双击 `setup.cmd`：用本机 Python 建虚拟环境，从 `wheels/` 离线装依赖
-2. 双击 `start.cmd`：浏览器打开 http://127.0.0.1:8765/
+```powershell
+cd Diag
+# （可选）配置管理与独立审核凭据，用于体验工程登记与 6 步受管接口封装治理
+$env:DIAG_ADMIN_TOKEN  = "请替换为你的管理凭据"
+$env:DIAG_REVIEW_TOKEN = "请替换为不同的审核凭据"
 
-目标机器需要 **Python 3.11 / 64 位**。内网他机访问用 `start-lan.cmd`。
-
-## 上手五步
-
-### 1. 登记业务工程
-
-进顶部「工程」→「登记工程」，填名称、工程路径、模块名；解释器默认 `python`。
-
-- **名称**是槽位引用的键，登记后不能改；路径、模块、解释器随时可以编辑
-- 点「接口」能看到实际探测到的类、方法和函数签名；改完代码点「重新发现」
-- 删除工程后，引用它的流程会在下一次探测或发布时报「工程未登记」，重新登记同名工程即可恢复
-
-### 2. 建流程
-
-「流程」页可以新建，也可以导入 `.json` 流程文档或平台导出的 `.zip` 包。运行模式不保存在流程里。
-
-左侧目录树支持多级目录；流程通过列表里的「移动到…」归类。删除目录要求目录为空。
-
-### 3. 设计与发布
-
-画布上拖节点、连线。节点类型：开始、排查、排查动作、结论、处置措施、问题解决、上升、跳转。
-
-- 开始节点是唯一入口，不能删除；启动参数在这里声明
-- 开始节点：声明启动参数，填构造槽（一个外接工程一个对象），可选填拉取与处理槽
-- 排查节点：固定四个槽——拉取（可选）、处理（可选）、展示（必填，选类型）、判定（必填，可人工判断）
-- 槽位参数只有四种来源：固定值、启动输入、现场填写、上一槽结果
-- 节点右上角显示校验问题数量；工具栏「自动布局」可以整图重排
-
-「保存」把当前编辑提交为在线版本并释放编辑锁；「发布」才会编译成执行用的步骤表。发布后版本不可修改。
-
-### 4. 启动一次诊断
-
-流程列表点「执行」，或设计页点「开始执行」，按**最新发布版本**启动；版本页里也可以对某个历史版本点「启动执行」。
-
-填写启动参数，选择串行／并行及并行上限，点「开始执行」。缺省串行、上限 4。并行分支在独立进程中运行，人工等待仍占名额；分支结束后调度排队思路。
-
-启动会复制本次业务源码并生成独立 Python 程序；下一次启动使用当前源码，接口不兼容时提示重新调整发布。
-
-### 5. 处理待办
-
-实例详情右侧是待办面板：
-
-- **判断类**：是 / 否
-- **参数类**：填写现场参数后提交；业务校验失败保留待办，可修正重试
-- **动作类**：完成 / 回退；回退要选一个已完成的具体到访和后继分支，原因可选
-- 串行流程找到问题后队列还有剩余时，会多一个「结束排查 / 继续排查」的选择
-
-回退到已完成节点时复用其结果，不重跑目标节点、不重新要求人工输入。已取得的固定数据保留，历史记录不删除。
-
-## 编辑锁
-
-- 进设计页只是只读，不占锁；**第一次改动**才拿编辑锁
-- 别人持锁时页面只读，顶部显示谁在编辑
-- 保存后锁释放，可以继续改，下次改动再重新拿
-- 离开且没保存，草稿和锁都会保留；点「放弃」才丢弃草稿并释放
-
-## 导出与迁移
-
-- 流程列表「导出」导当前在线版本；版本页「导出」导指定的发布版本
-- 包内是 `workflow.json`、`attachments/` 和 `manifest.json`；业务工程代码不打包
-- 「导入」支持 `.zip`，附件按内容重新入库
-- 实例详情的「导出代码」下载该次生成的流程、运行库及业务 Python 源码，附输入配置模板；不包含依赖环境、上传文件或执行现场。它与流程导出是不同的 ZIP，不能作为流程包回导
-
-## 内网其他机器访问
-
-```bash
-backend/.venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-pnpm dev:lan          # 访问 http://<那台机器的内网IP>:5173
+.\start.ps1 -Build -Example
 ```
 
-浏览器只访问 5173，`/api` 由 Vite 在服务端代理到 8000，不涉及 CORS；需要在服务端防火墙放行 5173。离线包直接双击 `start-lan.cmd`，放行 8765。
+启动完成后打开浏览器访问：`http://127.0.0.1:9317`
 
-这套**没有鉴权**，放行端口等于对内网所有人开放。
+### 启动空白工作区与常用参数
 
-## 数据、日志与备份
-
-- 数据：源码方式在 `backend/data/olive.db`，离线包在解压目录的 `data/olive.db`。SQLite 开了 WAL，备份时停服后复制整个 `data` 目录最稳
-- 每个实例的生成代码在 `data/executions/<实例id>/`
-- 日志：源码方式在 `backend/logs/app.log`，5 MB 轮转、保留 5 份
-- 每个 HTTP 响应都带 `X-Request-ID`
-
-| 环境变量 | 作用 |
-|---|---|
-| `OLIVE_DATA_DIR` | 数据目录，默认 `backend/data` |
-| `OLIVE_DB` | 直接指定数据库文件或连接串 |
-| `OLIVE_LOG_LEVEL` | `DEBUG` 打开调试日志 |
-| `OLIVE_LOG_DIR` | 日志目录，默认 `backend/logs` |
-| `OLIVE_LOG_PAYLOAD` | 设为 `1` 时把实参与返回值也写进日志 |
-
-## 常见问题
-
-**发布或执行时提示工程未登记、接口不存在**
-检查工程路径、模块名、解释器。工程页「接口」能直接看到探测报错。
-
-**执行前被拦住，提示接口签名与发布时不一致**
-业务接口的参数改过了。确认改动后再发布一个新版本。
-
-**点了「执行」提示没有版本**
-流程还没发布。
-
-**删除工程后流程发布失败**
-引用关系还在流程的槽位里。重新登记同名工程，或在槽位里改选接口。
-
-**端口被占用**
-源码方式用 8000 和 5173，离线包用 8765。
-
-**别的机器打不开**
-确认用的是内网 IP 而不是 `127.0.0.1`，并放行对应端口。
-
-## 开发者参考
-
-```bash
-pnpm type-check                                  # 前端类型
-pnpm build                                       # 类型 + 打包
-backend/.venv/Scripts/python -m pytest backend/tests -q   # 后端回归检查
+```powershell
+.\start.ps1 `
+  -Data var/workspace-a `
+  -Sources bench/allow.json `
+  -Python python `
+  -Port 9320 `
+  -AllowSourceExport "检修试验台"
 ```
 
+| 参数 / 环境变量 | 说明 | 默认值 |
+|---|---|---|
+| `-Port` | 本机监听端口（仅绑定 `127.0.0.1` 回环地址） | `9317` |
+| `-Data` | 独立数据目录（存放事务库 `diag.db` 与内容寻址附件 `files/`） | `var/current` |
+| `-Sources` | 仅在首次初始化空白数据目录时导入的外部工程 JSON 清单 | 空 |
+| `-Python` | 宿主默认 Python 解释器路径（单个工程可单独覆盖） | `python` |
+| `-AllowSourceExport` | 允许导出离线源码包的工程名（逗号分隔，默认禁止导出） | 空 |
+| `-Example` | 在空白目录注入「冷却回路异常排查」示例流程及内置试验台 | 关闭 |
+| `-Build` | 启动前同步 SDK 前端发行包并重新编译前后端 | 首次缺 `web/dist` 时自动构建 |
+| `DIAG_ADMIN_TOKEN` | 工程管理、封装试跑、发布及管理员锁接管凭据（未设置则禁用管理写操作） | 未设置 |
+| `DIAG_REVIEW_TOKEN` | 独立审核凭据，必须与 `DIAG_ADMIN_TOKEN` 不同（未设置则禁用审核操作） | 未设置 |
+
+---
+
+## 文档导航
+
+- **完整操作使用手册**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)（按角色详解工程接入、接口封装、图元拖放、诊断执行与纯 Python 离线运行）
+- **业务与技术规格**：[docs/spec.md](docs/spec.md)
+- **架构对齐与迭代规格**：
+  - [Diag × SDK 架构对齐与分阶段整改规格](docs/Diag-SDK架构对齐与分阶段整改规格-20261220.md)
+  - [Batch D5 已发布接口画布图元化规格](docs/Batch-D5-已发布接口画布图元化规格-20261221.md)
+
+---
+
+## 开发与验证
+
+```powershell
+# 运行全链路验证（Go vet / race 单测 / 离线纯 Python 包独立执行 / vue-tsc / Vite 构建 / Playwright E2E）
+.\verify.ps1
+
+# 如有外部公开行为样例目录，可一并运行外部样例回归
+.\verify.ps1 -Examples <path-to-examples>
 ```
-src/          前端（Vue 3 + Vue Flow + Element Plus）
-  domain/     契约：doc / plan / instance 类型、连接规则
-  components/ 画布、节点、边、属性面板、待办、历史
-  views/      列表、设计、版本、启动、执行记录、工程
-backend/      FastAPI + SQLite
-  app/api/            HTTP 接口
-  app/services/       编译、生成、调度、签名、存储
-  app/worker/         生成代码运行库、业务子进程、接口探针
-examples/     示例业务工程
-scripts/      构建与前端检查脚本
-docs/         设计说明
-```
+
+---
+
+## 安全与部署边界
+
+1. 宿主服务默认仅监听本机回环地址（`127.0.0.1`），并校验 `Host` 与 `Origin`；每个数据目录仅允许运行一个宿主进程。
+2. 外部业务 Python 代码以当前操作系统账号权限在隔离工作目录中执行，**本系统不提供容器级 OS 沙箱**，请仅登记受信任的内部业务工程。
+3. 管理凭据与审核凭据仅存于浏览器当前标签页的 `sessionStorage`，关闭标签页即清除，不会写入流程草稿或持久库。
+4. 离线源码导出默认关闭，必须通过 `-AllowSourceExport` 显式放行；离线运行前自动校验 Ed25519 签名清单与全部文件 SHA-256 摘要，篡改即阻断。
