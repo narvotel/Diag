@@ -10,12 +10,15 @@ import { CONVERT_NODE_KEY, FOCUS_NODE_KEY } from './index'
 // 画布会把 position/dimensions 等内部字段一并透传，避免它们落到 DOM 属性上
 defineOptions({ inheritAttrs: false })
 
+const emit = defineEmits<{ inspect: [] }>()
+
 const props = withDefaults(
   defineProps<{
     /** vue-flow 注入的节点 id，转换时要拿它定位 FlowDoc 里的节点 */
     id: string
     data: NodeCardData
     selected?: boolean
+    sdk?: boolean
   }>(),
   { selected: false },
 )
@@ -129,6 +132,7 @@ const worst = computed(() => {
 <template>
   <div
     class="node-card"
+    :data-sdk="sdk || undefined"
     @contextmenu.prevent="openMenu"
     :class="[
       flowClass,
@@ -149,6 +153,7 @@ const worst = computed(() => {
     <span v-if="status" class="status-bar" :class="`bar-${data.status}`" />
 
     <Handle
+      v-if="!sdk"
       id="in"
       type="target"
       :position="Position.Left"
@@ -176,6 +181,8 @@ const worst = computed(() => {
           v-if="action"
           type="button"
           class="node-action"
+          @pointerdown="sdk && $event.stopPropagation()"
+          @click="sdk && emit('inspect')"
           :class="`tone-${action.tone}`"
         >
           {{ action.text }}
@@ -205,13 +212,13 @@ const worst = computed(() => {
 
 
     <template v-if="meta.branch === 'yesno'">
-      <Handle id="yes" type="source" :position="Position.Right" class="h-out h-yes" />
-      <Handle id="no" type="source" :position="Position.Right" class="h-out h-no" />
+      <Handle v-if="!sdk" id="yes" type="source" :position="Position.Right" class="h-out h-yes" />
+      <Handle v-if="!sdk" id="no" type="source" :position="Position.Right" class="h-out h-no" />
       <span class="branch-label branch-yes">是</span>
       <span class="branch-label branch-no">否</span>
     </template>
     <Handle
-      v-else-if="meta.branch === 'single'"
+      v-else-if="!sdk && meta.branch === 'single'"
       type="source"
       :position="Position.Right"
       class="h-out"
@@ -319,6 +326,17 @@ const worst = computed(() => {
     border-color 0.15s,
     box-shadow 0.15s;
 }
+
+.node-card[data-sdk] {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 7px 18px 6px 12px;
+  border-radius: var(--node-radius, 8px);
+}
+
+.node-card[data-sdk] .content { height: 100%; gap: 2px; }
+.node-card[data-sdk] .row-foot { margin: auto 6px 0 0; }
+.node-card[data-sdk] .branch-label { right: 6px; }
 
 .stripe {
   position: absolute;
