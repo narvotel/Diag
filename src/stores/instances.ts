@@ -1,3 +1,4 @@
+import { ensureLayout } from '@/components/canvas/autolayout'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type {
@@ -53,7 +54,8 @@ function usableDoc(raw: unknown): FlowDoc | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Partial<FlowDoc>
   if (!Array.isArray(record.nodes) || !Array.isArray(record.edges)) return null
-  return record as FlowDoc
+  // 只修复显示用的投影，不改写发布快照。
+  return ensureLayout(record as FlowDoc).doc
 }
 
 export const useInstancesStore = defineStore('instances', () => {

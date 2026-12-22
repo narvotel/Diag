@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import { Folder, Search } from '@element-plus/icons-vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
-import { ensureLayout } from '@/components/canvas/autolayout'
+import { ensureLayout, ensureStoredLayout } from '@/components/canvas/autolayout'
 import type { FlowDoc, StoredFlow, FlowSummary, FolderNode, InstanceStatus } from '@/domain/types'
 import { errorText } from '@/services/api'
 import { createFolder, listFolders, removeFolder, updateFolder } from '@/services/folders'
@@ -323,7 +323,8 @@ async function submitImport(): Promise<void> {
   }
   importing.value = true
   try {
-    const created = await importFlow(record.format === 2 ? record : ensureLayout(record).doc)
+    const prepared = record.format === 2 ? ensureStoredLayout(record) : ensureLayout(record).doc
+    const created = await importFlow(prepared)
     importVisible.value = false
     ElMessage.success('流程已导入')
     await reload()
