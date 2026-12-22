@@ -5,11 +5,37 @@ import { KIND_META } from '@/domain/kinds'
 import type { NodeCardData } from '@/components/nodes'
 import type { EdgeBranchData } from '@/components/edges'
 
-const { getNodesInitialized, getEdges, viewport, dimensions, setCenter, zoomTo } = useVueFlow()
+import { edgeGeometry, graphBounds, nodeSize, type FlowGraph, type Viewport } from '@mbse/flow-canvas-vue'
+import { cardPresets } from './sdkCanvas'
+
+const props = defineProps<{
+  sdk?: {
+    graph: FlowGraph
+    viewport: Viewport
+    dimensions: { width: number; height: number }
+    cardData: Map<string, NodeCardData>
+    linkData: Map<string, EdgeBranchData>
+    selectedIds: string[]
+  }
+}>()
+const emit = defineEmits<{ center: [x: number, y: number]; zoom: [zoom: number] }>()
+const flow = props.sdk ? null : useVueFlow()
+const viewport = computed(() => props.sdk?.viewport ?? flow!.viewport.value)
+const dimensions = computed(() => props.sdk?.dimensions ?? flow!.dimensions.value)
 const svg = ref<SVGSVGElement | null>(null)
-const visibleNodes = computed(() => getNodesInitialized.value.filter((node) => !node.hidden))
-const bounds = computed(() => visibleNodes.value.length ? getRectOfNodes(visibleNodes.value) : null)
-const cards = computed(() => visibleNodes.value.map((node) => {
+const visibleNodes = computed(() => flow?.getNodesInitialized.value.filter((node) => !node.hidden) ?? [])
+const bounds = computed(() => props.sdk
+  ? graphBounds(props.sdk.graph, cardPresets)
+  : visibleNodes.value.length ? getRectOfNodes(visibleNodes.value) : null)
+const displayNodes = computed(() => {
+  const sdk = props.sdk
+  if (!sdk) return visibleNodes.value
+  return sdk.graph.nodes.map((node) => ({
+    id: node.id, data: sdk.cardData.get(node.id), selected: sdk.selectedIds.includes(node.id),
+    computedPosition: node.position, dimensions: nodeSize(node, cardPresets),
+  }))
+})
+const cards = computed(() => displayNodes.value.map((node) => {
   const data = node.data as NodeCardData
   const title = Array.from(data.title || '未命名节点')
   const meta = KIND_META[data.kind]
@@ -21,20 +47,30 @@ const cards = computed(() => visibleNodes.value.map((node) => {
   }
 }))
 
-const links = computed(() => getEdges.value.filter((edge) =>
-  !edge.hidden && !edge.sourceNode.hidden && !edge.targetNode.hidden
-  && [edge.sourceX, edge.sourceY, edge.targetX, edge.targetY].every(Number.isFinite),
-).map((edge) => {
-  const data = edge.data as EdgeBranchData | undefined
-  const [path] = getBezierPath({
-    sourceX: edge.sourceX, sourceY: edge.sourceY, sourcePosition: Position.Right,
-    targetX: edge.targetX, targetY: edge.targetY, targetPosition: Position.Left,
-  })
+function overviewLink(id: string, path: string, data?: EdgeBranchData) {
   return {
-    id: edge.id, path, faded: data?.faded,
+    id, path, faded: data?.faded,
     color: data?.branch === 'yes' ? '#16a34a' : data?.branch === 'no' ? '#dc2626' : '#8292a6',
   }
-}))
+}
+
+const links = computed(() => {
+  const sdk = props.sdk
+  if (sdk) return sdk.graph.edges.flatMap((edge) => {
+    const geometry = edgeGeometry(edge, sdk.graph, cardPresets)
+    return geometry ? [overviewLink(edge.id, geometry.path, sdk.linkData.get(edge.id))] : []
+  })
+  return flow!.getEdges.value.filter((edge) =>
+    !edge.hidden && !edge.sourceNode.hidden && !edge.targetNode.hidden
+    && [edge.sourceX, edge.sourceY, edge.targetX, edge.targetY].every(Number.isFinite),
+  ).map((edge) => {
+    const [path] = getBezierPath({
+      sourceX: edge.sourceX, sourceY: edge.sourceY, sourcePosition: Position.Right,
+      targetX: edge.targetX, targetY: edge.targetY, targetPosition: Position.Left,
+    })
+    return overviewLink(edge.id, path, edge.data)
+  })
+})
 
 const view = computed(() => ({
   x: -viewport.value.x / viewport.value.zoom,
@@ -55,7 +91,13 @@ const viewBox = computed(() => {
 })
 
 function center(x: number, y: number) {
-  void setCenter(x, y, { zoom: viewport.value.zoom })
+  if (flow) void flow.setCenter(x, y, { zoom: viewport.value.zoom })
+  else emit('center', x, y)
+}
+
+function zoomTo(level: number) {
+  if (flow) void flow.zoomTo(level)
+  else emit('zoom', level)
 }
 
 // 固定按下时的映射，拖出原有图面边界时也不会因缩略比例变化而跳动。
@@ -112,7 +154,8 @@ function navigate(event: KeyboardEvent) {
 </script>
 
 <template>
-  <Panel position="bottom-right" class="overview-panel">
+  <component :is="sdk ? 'div' : Panel" position="bottom-right" class="overview-panel"
+    :class="{ 'sdk-overview': sdk }">
     <svg
       ref="svg"
       class="overview nopan nodrag nowheel"
@@ -156,10 +199,11 @@ function navigate(event: KeyboardEvent) {
         />
       </g>
     </svg>
-  </Panel>
+  </component>
 </template>
 
 <style scoped>
+.sdk-overview { position: absolute; bottom: 12px; right: 12px; z-index: 4; }
 .overview {
   display: block;
   width: clamp(140px, 18vw, 220px);

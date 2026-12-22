@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch, type Ref } from 'vue'
 import {
   MarkerType,
-  Panel,
   PanOnScrollMode,
   VueFlow,
   useVueFlow,
@@ -11,6 +10,17 @@ import {
   type Node,
   type NodeMouseEvent,
 } from '@vue-flow/core'
+import {
+  FlowCanvas as SdkCanvas,
+  type ConnectionFilter,
+  type ConnectionResult,
+  type FlowCanvasInstance,
+  type NodeDragResult,
+} from '@mbse/flow-canvas-vue'
+import { Lock, Unlock } from '@element-plus/icons-vue'
+import '@mbse/flow-canvas-vue/styles.css'
+import { cardPresets, projectGraph, useSdkView } from './sdkCanvas'
+import SdkEdgeMark from './SdkEdgeMark.vue'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import FlowOverview from './FlowOverview.vue'
@@ -33,6 +43,7 @@ import {
   FOCUS_NODE_KEY,
   NODE_DRAG_TYPE,
   nodeTypes,
+  NodeCard,
   type NavLink,
   type NodeCardData,
   type NodeIssue,
@@ -41,8 +52,9 @@ import { edgeTypes, type EdgeBranchData } from '@/components/edges'
 import { ICON_ERROR, ICON_WARNING } from './issue-icons'
 import NodePalette from './NodePalette.vue'
 
+const useSdk = import.meta.env.VITE_FLOW_CANVAS !== 'legacy'
 const NODE_WIDTH = 220
-const NODE_HEIGHT = 96
+const NODE_HEIGHT = useSdk ? 112 : 96
 const EDGE_COLOR = { yes: '#16a34a', no: '#dc2626', none: '#94a3b8', faded: '#cbd5e1' } as const
 
 /**
@@ -120,7 +132,14 @@ const emit = defineEmits<{
   (event: 'inspect-node', id: string): void
 }>()
 
-// 父组件也要 project/坐标换算，必须与 <VueFlow> 共用同一个 store
+// 两个页面共享同一个编译配置。回退时只挂载原版引擎。
+const wrapper = ref<HTMLElement | null>(null)
+const locked = ref(false)
+const sdkStage = ref<HTMLElement | null>(null)
+const canvasArea = computed(() => sdkStage.value ?? wrapper.value)
+const sdkRef = ref<FlowCanvasInstance | null>(null)
+const selectedIds = ref<string[]>([])
+const sdkView = useSdk ? useSdkView(sdkStage, sdkRef, selectedIds) : null
 const flowId = `canvas-${Math.random().toString(36).slice(2, 8)}`
 const {
   project,
@@ -134,11 +153,68 @@ const {
   zoomIn,
   zoomOut,
   zoomTo,
-} = useVueFlow(flowId)
+} = sdkView ?? useVueFlow(flowId)
 
-const wrapper = ref<HTMLElement | null>(null)
-const nodes = ref<Node[]>([])
-const edges = ref<Edge[]>([])
+const nodes = ref<Node[]>([]) as Ref<Node[]>
+const edges = ref<Edge[]>([]) as Ref<Edge[]>
+
+const graph = computed(() => projectGraph(nodes.value, edges.value))
+const cardData = computed(() => new Map(nodes.value.map((n) => [n.id, n.data as NodeCardData])))
+const linkData = computed(() => new Map(edges.value.map((e) => [e.id, e.data as EdgeBranchData])))
+
+function sdkSelect(ids: string[]) {
+  hideTip()
+  selectedIds.value = ids
+  emit('select-node', ids.at(-1) ?? null)
+}
+
+// 面板、待办和撤销也会改变当前节点。保留 SDK 框选的整组节点。
+watch(() => props.selectedNodeId, (id) => {
+  if (!useSdk) return
+  if (!id) selectedIds.value = []
+  else if (selectedIds.value.at(-1) !== id) selectedIds.value = [id]
+}, { immediate: true })
+
+const connectionFilter: ConnectionFilter = ({ source, target }) => {
+  const from = nodeMeta.get(source.nodeId)
+  const to = nodeMeta.get(target.nodeId)
+  if (!from || !to || props.readonly) return { valid: false, reason: '当前不可连接' }
+  if (!canConnect(from.kind, to.kind)) {
+    return { valid: false, reason: connectWarning(from, to.kind) }
+  }
+  return { valid: true }
+}
+
+function sdkConnect({ source, target }: ConnectionResult) {
+  onConnect({
+    source: source.nodeId, sourceHandle: source.portId,
+    target: target.nodeId, targetHandle: target.portId,
+  })
+}
+
+function sdkMove({ graphPositions }: NodeDragResult) {
+  if (props.readonly) return
+  for (const [id, point] of Object.entries(graphPositions)) {
+    const old = nodeMeta.get(id)
+    if (!old || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue
+    nodeMeta.set(id, { ...old, position: { x: Math.round(point.x), y: Math.round(point.y) } })
+  }
+  projectAll(false)
+  commit()
+}
+
+function sdkDelete(ids: string[], edgeId?: string) {
+  if (props.readonly) return
+  const remove = new Set(ids.filter((id) => nodeMeta.get(id)?.kind !== 'start'))
+  if (ids.length !== remove.size) ElMessage.warning('开始节点是流程入口，不能删除')
+  for (const id of remove) nodeMeta.delete(id)
+  for (const edge of edgeMeta.values()) {
+    if (edge.id === edgeId || remove.has(edge.from) || remove.has(edge.to)) edgeMeta.delete(edge.id)
+  }
+  projectAll(false)
+  commit()
+}
+
 
 /** 按住 Ctrl／Meta 时节点不可拖，按下会落到画布上变成平移 */
 const ctrlHeld = ref(false)
@@ -170,7 +246,7 @@ onMounted(() => {
 let panStart: { x: number; y: number; vx: number; vy: number } | null = null
 
 function onCanvasMouseDown(event: MouseEvent): void {
-  if (!ctrlHeld.value || event.button !== 0) return
+  if (useSdk || !ctrlHeld.value || event.button !== 0) return
   event.preventDefault()
   event.stopPropagation()
   panStart = { x: event.clientX, y: event.clientY, vx: viewport.value.x, vy: viewport.value.y }
@@ -456,6 +532,7 @@ watch(
     if (json === lastJson) return
     hideTip()
     syncMetas(doc)
+    selectedIds.value = selectedIds.value.filter((id) => nodeMeta.has(id))
     lastJson = json
     projectAll(false)
   },
@@ -571,7 +648,7 @@ provide(FOCUS_NODE_KEY, focusAndSelect)
 function convertNode(nodeId: string, kind: NodeKind): void {
   if (props.readonly) return
   const meta = nodeMeta.get(nodeId)
-  if (!meta || meta.kind === kind) return
+  if (!meta || meta.kind === 'start' || kind === 'start' || meta.kind === kind) return
   nodeMeta.set(nodeId, { ...meta, kind })
   projectAll(true)
   emit('select-node', nodeId)
@@ -603,13 +680,17 @@ function copySelected(): void {
   // 多选状态挂在节点的 selected 上；单选时 selectedNodeId 兜底
   const picked = new Set(
     getSelectedNodes.value
-      .filter((item) => nodeMeta.get(item.id)?.kind !== 'start')
+      .filter((item) => nodeMeta.has(item.id) && nodeMeta.get(item.id)?.kind !== 'start')
       .map((item) => item.id),
   )
-  if (picked.size === 0 && props.selectedNodeId && nodeMeta.get(props.selectedNodeId)?.kind !== 'start') {
+  if (picked.size === 0 && props.selectedNodeId && nodeMeta.has(props.selectedNodeId)
+      && nodeMeta.get(props.selectedNodeId)?.kind !== 'start') {
     picked.add(props.selectedNodeId)
   }
-  if (picked.size === 0) return
+  if (picked.size === 0) {
+    clipboard = null
+    return
+  }
   clipboard = {
     nodes: [...picked].map((id) => snapshot(nodeMeta.get(id)!)),
     // 只带选中节点之间的连线：连到范围外的边粘出来就是悬空的
@@ -621,7 +702,7 @@ function copySelected(): void {
 
 function pasteClipboard(): void {
   if (props.readonly || !clipboard || clipboard.nodes.length === 0) return
-  const rect = wrapper.value?.getBoundingClientRect()
+  const rect = canvasArea.value?.getBoundingClientRect()
   const point = rect && lastPointer
     ? project({ x: lastPointer.x - rect.left, y: lastPointer.y - rect.top })
     : null
@@ -675,7 +756,7 @@ function onShortcut(event: KeyboardEvent): void {
   const tag = target?.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return
   if (key === 'c') {
-    if (!props.selectedNodeId) return
+    if (!props.selectedNodeId && !selectedIds.value.length) return
     event.preventDefault()
     copySelected()
     return
@@ -686,13 +767,16 @@ function onShortcut(event: KeyboardEvent): void {
 }
 
 function commit() {
+  if (props.readonly) return
   const docNodes: DocNode[] = []
   for (const node of nodes.value) {
     const meta = nodeMeta.get(node.id)
     if (!meta) continue
     docNodes.push({
       ...meta,
-      position: { x: Math.round(node.position.x), y: Math.round(node.position.y) },
+      position: useSdk ? { ...meta.position } : {
+        x: Math.round(node.position.x), y: Math.round(node.position.y),
+      },
     })
   }
   const docEdges: DocEdge[] = []
@@ -718,6 +802,7 @@ function commit() {
 // Vue Flow 的删除键会同时改 nodes/edges，这里按 id 差集回收业务字段。
 // 开始节点被删时只恢复投影、不改 doc（占位节点同样不在 nodeMeta 里）
 watch(nodes, (list) => {
+  if (useSdk) return
   const alive = new Set(list.map((n) => n.id))
   let removed = false
   let blockedStart = false
@@ -745,6 +830,7 @@ watch(nodes, (list) => {
 })
 
 watch(edges, (list) => {
+  if (useSdk) return
   const alive = new Set(list.map((e) => e.id))
   let removed = false
   for (const id of [...edgeMeta.keys()]) {
@@ -829,7 +915,7 @@ function nextOptionOrder(sourceId: string): number {
 
 /** 分类节点只做分流，连错目标时给专项提示，别让用户去猜矩阵 */
 function connectWarning(source: DocNode, target: NodeKind): string {
-  if (source.kind === 'category') return '分类节点的出线只能连到排查节点'
+  if (source.kind === 'category') return '分类节点的出线只能连到排查节点或分类节点'
   return `「${KIND_META[source.kind].label}」不能连到「${KIND_META[target].label}」`
 }
 
@@ -909,7 +995,7 @@ function scheduleClose() {
 
 const handleBranch = (id: string | null): Branch | null => (id === 'yes' || id === 'no' ? id : null)
 
-function openTip(sourceId: string, branch: Branch | null, handle: HTMLElement) {
+function openTip(sourceId: string, branch: Branch | null, handle: Element) {
   const rect = wrapper.value?.getBoundingClientRect()
   if (!rect) return
   const handleRect = handle.getBoundingClientRect()
@@ -930,16 +1016,18 @@ function openTip(sourceId: string, branch: Branch | null, handle: HTMLElement) {
 
 /** 用事件委托识别 handle：Handle 渲染成带 data-nodeid / source 类的 div */
 function onCanvasMouseOver(event: MouseEvent) {
-  if (props.readonly) return
+  if (props.readonly || locked.value) return
   // 正在拖连线时不要再弹候选面板
-  if (connectionStartHandle.value) return
-  const target = event.target as HTMLElement | null
-  const handle = target?.closest?.('.vue-flow__handle') as HTMLElement | null
-  if (!handle || !handle.classList.contains('source') || !handle.classList.contains('connectable')) return
-  const nodeId = handle.dataset.nodeid
+  if (connectionStartHandle.value || event.buttons) return
+  const target = event.target as Element | null
+  const handle = target?.closest(useSdk ? '[data-fc-port]' : '.vue-flow__handle.source.connectable')
+  if (!handle) return
+  // SDK 暂无端口悬停事件，统一在此隔离元素标记。
+  const port = handle.getAttribute(useSdk ? 'data-fc-port' : 'data-handleid')
+  if (port === 'in') return
+  const nodeId = handle.getAttribute(useSdk ? 'data-fc-node' : 'data-nodeid')
   if (!nodeId) return
-
-  const branch = handleBranch(handle.dataset.handleid ?? null)
+  const branch = handleBranch(port)
   if (tip.value && tip.value.sourceId === nodeId && tip.value.branch === branch) {
     clearCloseTimer()
     return
@@ -952,9 +1040,25 @@ function onCanvasMouseOver(event: MouseEvent) {
   }, TIP_DELAY)
 }
 
+function onSdkWheel(event: WheelEvent) {
+  // 诊断设计沿用滚轮平移，Ctrl 缩放由 SDK 以鼠标位置为锚点处理。
+  if (!sdkView || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dimensions.value.height : 1
+  const { x, y, zoom } = viewport.value
+  const dx = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX
+  setViewport({ x: x - dx * unit, y: y - (event.shiftKey ? 0 : event.deltaY * unit), zoom })
+  hideTip()
+}
+
+function hideTipOnPort(event: PointerEvent) {
+  if ((event.target as Element)?.closest('[data-fc-port]')) hideTip()
+}
+
 function onCanvasMouseOut(event: MouseEvent) {
   const target = event.target as HTMLElement | null
-  if (!target?.closest?.('.vue-flow__handle')) return
+  if (!target?.closest?.('.vue-flow__handle, [data-fc-port]')) return
   const to = event.relatedTarget as HTMLElement | null
   if (to && typeof to.closest === 'function' && to.closest('.connect-tip')) return
   clearHoverTimer()
@@ -983,7 +1087,7 @@ function tipCreate(kind: NodeKind) {
     return
   }
 
-  const rect = wrapper.value?.getBoundingClientRect()
+  const rect = canvasArea.value?.getBoundingClientRect()
   const point = project({
     x: state.clientX - (rect?.left ?? 0),
     y: state.clientY - (rect?.top ?? 0),
@@ -1049,7 +1153,7 @@ function onDrop(event: DragEvent) {
   const kind = V1_KINDS.find((item) => item === raw)
   if (!kind) return
 
-  const rect = wrapper.value?.getBoundingClientRect()
+  const rect = canvasArea.value?.getBoundingClientRect()
   const point = project({
     x: event.clientX - (rect?.left ?? 0),
     y: event.clientY - (rect?.top ?? 0),
@@ -1087,18 +1191,66 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
     class="flow-canvas"
     :class="{
       'is-readonly': readonly,
-      'is-ctrl': ctrlHeld,
+      'is-ctrl': !useSdk && ctrlHeld,
       'is-panning': panning,
     }"
     @dragover="onDragOver"
     @drop="onDrop"
+    @pointerdown.capture="hideTipOnPort"
     @mousedown.capture="onCanvasMouseDown"
     @mousemove="onCanvasMove"
     @mouseover="onCanvasMouseOver"
     @mouseout="onCanvasMouseOut"
     @wheel.passive="hideTip"
   >
+    <div v-if="useSdk" ref="sdkStage" class="sdk-stage" @wheel.capture="onSdkWheel">
+      <SdkCanvas
+        ref="sdkRef"
+        :graph="graph"
+        :presets="cardPresets"
+        :selected-node-ids="selectedIds"
+        :readonly="readonly || locked"
+        :snap-to-grid="false"
+        :show-minimap="false"
+        :connection-filter="connectionFilter"
+        aria-label="诊断流程画布"
+        @canvas-ready="sdkView?.sync()"
+        @viewport-change="sdkView?.sync()"
+        @update:selected-node-ids="sdkSelect"
+        @node-drag-end="sdkMove"
+        @nodes-delete="sdkDelete"
+        @edge-delete="sdkDelete([], $event.id)"
+        @connect="sdkConnect"
+        @connect-reject="(_, result) => ElMessage.warning(result.reason || '无法连接')"
+      >
+        <template #node="{ node, size }">
+          <foreignObject :width="size.width" :height="size.height" overflow="visible">
+            <NodeCard
+              sdk
+              :id="node.id"
+              :data="cardData.get(node.id)!"
+              :selected="selectedIds.includes(node.id)"
+              @inspect="emit('inspect-node', node.id)"
+            />
+          </foreignObject>
+        </template>
+        <template #edge-probe="{ edge, point }">
+          <SdkEdgeMark :data="linkData.get(edge.id)!" :point="point" />
+        </template>
+      </SdkCanvas>
+      <button
+        v-if="!readonly"
+        class="lock-drag"
+        type="button"
+        :aria-pressed="locked"
+        :title="locked ? '解锁节点拖动和连线' : '锁定节点拖动和连线'"
+        @click="locked = !locked"
+      >
+        <el-icon :size="16"><Lock v-if="locked" /><Unlock v-else /></el-icon>
+      </button>
+    </div>
     <VueFlow
+      v-else
       :id="flowId"
       v-model:nodes="nodes"
       v-model:edges="edges"
@@ -1127,45 +1279,51 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
       <Background :gap="16" :size="1" color="#d8dee9" />
       <Controls :show-interactive="!readonly" />
       <FlowOverview />
-      <Panel v-if="!readonly" position="top-left" class="palette-panel">
-        <div class="palette-stack">
-          <NodePalette :disabled="readonly" @add="(kind) => addNode(kind, centerPosition())" />
-          <div v-if="issues.length" class="issue-global-wrap" :class="globalWorst">
-            <span class="issue-global-badge">
-              <svg v-if="globalWorst === 'error'" viewBox="0 0 512 512" aria-hidden="true">
-                <path :d="ICON_ERROR" fill="currentColor" />
-              </svg>
-              <svg v-else viewBox="0 0 512 512" aria-hidden="true">
-                <path :d="ICON_WARNING" fill="currentColor" />
-              </svg>
-            </span>
-            <span class="issue-global-count">{{ issues.length }} 处问题</span>
-            <div class="issue-global-pop">
-              <div class="issue-global-head">整图校验 · {{ issues.length }} 处</div>
-              <button
-                v-for="(issue, index) in issues"
-                :key="index"
-                type="button"
-                class="issue-global-row"
-                @click="locateIssue(issue)"
-              >
-                <span class="issue-global-dot" :class="issue.level" />
-                <span class="issue-global-text">{{ issue.message }}</span>
-                <span v-if="issueNodeTitle(issue.nodeId)" class="issue-global-node">
-                  {{ issueNodeTitle(issue.nodeId) }}
-                </span>
-              </button>
-            </div>
+    </VueFlow>
+    <FlowOverview
+      v-if="sdkView"
+      :sdk="{ graph, viewport, dimensions, cardData, linkData, selectedIds }"
+      @center="(x, y) => sdkView?.setCenter(x, y, { zoom: viewport.zoom })"
+      @zoom="(level) => sdkView?.zoomTo(level)"
+    />
+    <div v-if="!readonly" class="palette-panel">
+      <div class="palette-stack">
+        <NodePalette :disabled="readonly" @add="(kind) => addNode(kind, centerPosition())" />
+        <div v-if="issues.length" class="issue-global-wrap" :class="globalWorst">
+          <span class="issue-global-badge">
+            <svg v-if="globalWorst === 'error'" viewBox="0 0 512 512" aria-hidden="true">
+              <path :d="ICON_ERROR" fill="currentColor" />
+            </svg>
+            <svg v-else viewBox="0 0 512 512" aria-hidden="true">
+              <path :d="ICON_WARNING" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="issue-global-count">{{ issues.length }} 处问题</span>
+          <div class="issue-global-pop">
+            <div class="issue-global-head">整图校验 · {{ issues.length }} 处</div>
+            <button
+              v-for="(issue, index) in issues"
+              :key="index"
+              type="button"
+              class="issue-global-row"
+              @click="locateIssue(issue)"
+            >
+              <span class="issue-global-dot" :class="issue.level" />
+              <span class="issue-global-text">{{ issue.message }}</span>
+              <span v-if="issueNodeTitle(issue.nodeId)" class="issue-global-node">
+                {{ issueNodeTitle(issue.nodeId) }}
+              </span>
+            </button>
           </div>
         </div>
-      </Panel>
-      <Panel v-if="activeIds.length" position="top-right" class="focus-panel">
-        <button type="button" class="focus-chip" @click="focusActive">
-          <span class="focus-dot" />
-          定位{{ activeLabel }}
-        </button>
-      </Panel>
-    </VueFlow>
+      </div>
+    </div>
+    <div v-if="activeIds.length" class="focus-panel">
+      <button type="button" class="focus-chip" @click="focusActive">
+        <span class="focus-dot" />
+        定位{{ activeLabel }}
+      </button>
+    </div>
 
     <div
       v-if="tip"
@@ -1203,6 +1361,38 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
   background: var(--el-bg-color);
 }
 
+.sdk-stage {
+  position: relative;
+  height: 100%;
+  --brand: var(--el-color-primary);
+  --selection: var(--el-color-primary);
+  --surface: var(--el-bg-color-overlay);
+  --muted: var(--el-text-color-secondary);
+}
+
+.lock-drag {
+  position: absolute;
+  bottom: 12px;
+  left: 198px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--el-border-color-dark);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+}
+.lock-drag[aria-pressed="true"] { color: var(--el-color-primary); }
+
+/* SDK 缩小时会隐藏端口，诊断流程仍需能悬停创建并识别是非分支。 */
+.sdk-stage :deep(.fc-canvas .fc-node .fc-port),
+.sdk-stage :deep(.fc-canvas .fc-edge .fc-edge__label) { display: inline; }
+
+/* 设计页的左侧工具箱不能挡住适应画布后的入口和连线。 */
+.flow-canvas:not(.is-readonly) .sdk-stage { margin-left: 116px; }
+
 /* 光标语义：空白处箭头，拖动画布时抓手，节点上是四向箭头，按住 Ctrl 一律抓手 */
 .flow-canvas :deep(.vue-flow__pane) {
   cursor: default;
@@ -1223,6 +1413,16 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
 .flow-canvas.is-panning :deep(.node-card) {
   cursor: grabbing;
 }
+
+.palette-panel,
+.focus-panel {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+}
+
+.palette-panel { left: 0; }
+.focus-panel { right: 0; }
 
 .palette-panel {
   margin: 12px;
