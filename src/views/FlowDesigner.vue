@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 async function autoLayout(): Promise<void> {
   const doc = editor.doc
   if (!doc) return
-  editor.applyDoc(layoutDoc(doc))
+  editor.applyDoc(layoutDoc(doc), { separateHistory: true })
   // 投影在 watch 里重建，等画布按新坐标渲染完这一帧再取景，否则取到的还是旧范围
   await nextTick()
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))

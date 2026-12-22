@@ -229,7 +229,7 @@ export const useEditorStore = defineStore('editor', () => {
     scheduleAutosave()
   }
 
-  function applyDoc(next: FlowDoc): void {
+  function applyDoc(next: FlowDoc, options?: { separateHistory?: boolean }): void {
     if (!doc.value || next === doc.value) return
     // 画布的 Delete 键也能删节点，开始节点是入口，丢了就补回来
     const start = doc.value.nodes.find((node) => node.kind === 'start')
@@ -241,7 +241,10 @@ export const useEditorStore = defineStore('editor', () => {
         edges: next.edges.filter((edge) => edge.from !== start.id && edge.to !== start.id),
       }
     }
+    // 整图布局必须能单独撤销，不能和前后的连续输入或拖动合并。
+    if (options?.separateHistory) lastPushAt = 0
     snapshot(doc.value)
+    if (options?.separateHistory) lastPushAt = 0
     commitDoc(resolved)
   }
 
