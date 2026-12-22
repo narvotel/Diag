@@ -11,6 +11,9 @@ importers:
       '@element-plus/icons-vue':
         specifier: 2.3.2
         version: 2.3.2(vue@3.5.44(typescript@5.9.3))
+      '@mbse/flow-canvas-vue':
+        specifier: file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz
+        version: file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz(vue@3.5.44(typescript@5.9.3))
       '@vue-flow/background':
         specifier: 1.3.2
         version: 1.3.2(@vue-flow/core@1.48.2(vue@3.5.44(typescript@5.9.3)))(vue@3.5.44(typescript@5.9.3))
@@ -253,6 +256,12 @@ packages:
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
+
+  '@mbse/flow-canvas-vue@file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz':
+    resolution: {integrity: sha512-6hj01+3pCHdYQwpDo8NNk0+wWQQbMme/WE0vgD6IV1OE9Qib7dr1tpdQFn13lul8wJ/HAXTY/zrBA8LHnSGyBQ==, tarball: file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz}
+    version: 2.2.0-rc.5
+    peerDependencies:
+      vue: ^3.5.13
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
@@ -1041,6 +1050,10 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
+
+  '@mbse/flow-canvas-vue@file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz(vue@3.5.44(typescript@5.9.3))':
+    dependencies:
+      vue: 3.5.44(typescript@5.9.3)
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true

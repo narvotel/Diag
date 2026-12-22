@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "2.3.2",
+    "@mbse/flow-canvas-vue": "file:vendor/mbse-flow-canvas-vue-2.2.0-rc.5.tgz",
     "@vue-flow/background": "1.3.2",
     "@vue-flow/controls": "1.1.3",
     "@vue-flow/core": "1.48.2",
