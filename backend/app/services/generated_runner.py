@@ -516,6 +516,7 @@ class GeneratedRunner(Scheduler):
     def rollback(self, instance_id, target, branch, reason, *, target_token_id=None, mode="branch"):
         with self._open() as db:
             instance = db.get(models.Instance, instance_id)
+            codegen.checked_release(db, db.get(models.Release, instance.release_id))
             failing = db.scalar(select(models.Review.id).where(
                 models.Review.instance_id == instance_id, models.Review.kind == "failure",
                 models.Review.status == "pending"))

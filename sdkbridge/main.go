@@ -57,9 +57,9 @@ func handle(r request) (any, error) {
 		return map[string]any{"modules": modules, "diagnostics": d.Diagnostics}, nil
 	case "probe":
 		need = catalog.Probe
-	case "compile", "publish":
+	case "publish":
 		need = catalog.Publish
-	case "pin", "use":
+	case "compile", "pin", "use":
 		need = catalog.UseNode
 	default:
 		return nil, fmt.Errorf("未知 SDK 操作")

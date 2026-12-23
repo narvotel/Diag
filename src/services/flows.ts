@@ -152,6 +152,10 @@ export function importFlow(doc: FlowDoc | StoredFlow): Promise<FlowDetail> {
 }
 
 /** 流程包下载地址；带 releaseId 导发布版本，不带导当前在线版本 */
+export function releaseCodeUrl(releaseId: string): string {
+  return `/api/releases/${encodeURIComponent(releaseId)}/code-export`
+}
+
 export function exportFlowUrl(flowId: string, releaseId?: string): string {
   const query = releaseId ? `?releaseId=${encodeURIComponent(releaseId)}` : ''
   return `/api/flows/${encodeURIComponent(flowId)}/export${query}`

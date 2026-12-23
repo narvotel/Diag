@@ -8,6 +8,7 @@ import { errorText } from '@/services/api'
 import { downloadFile } from '@/services/download'
 import {
   exportFlowUrl,
+  releaseCodeUrl,
   getRelease,
   listReleases,
   type ReleaseDetail,
@@ -81,6 +82,14 @@ async function download(release: ReleaseSummary): Promise<void> {
   }
 }
 
+async function downloadCode(release: ReleaseSummary): Promise<void> {
+  try {
+    await downloadFile(releaseCodeUrl(release.id), `${flow.value?.name ?? 'flow'}-v${release.versionNo}-code.zip`)
+  } catch (error) {
+    ElMessage.error(errorText(error, '代码导出失败'))
+  }
+}
+
 const planJson = computed(() =>
   planDetail.value?.plan ? JSON.stringify(planDetail.value.plan, null, 2) : '',
 )
@@ -128,12 +137,13 @@ const planJson = computed(() =>
         <el-table-column label="备注" min-width="200">
           <template #default="{ row }">{{ row.note || '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="240" align="right">
+        <el-table-column label="操作" width="330" align="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button link type="primary" @click="openPlan(row)">查看计划</el-button>
               <el-button link @click="goRun(row)">启动执行</el-button>
-              <el-button link @click="download(row)">导出</el-button>
+              <el-button link @click="download(row)">导出流程</el-button>
+              <el-button link @click="downloadCode(row)" title="包含 SDK 代码和依赖清单，外部工程需另行提供">导出代码</el-button>
             </div>
           </template>
         </el-table-column>

@@ -231,6 +231,9 @@ def compile_doc(
         "steps": steps,
         "signature": {},
     }
+    # 槽位参数引用原文档。发布指纹只能进入执行计划，不能污染流程定义。
+    from copy import deepcopy
+    plan = deepcopy(plan)
     freeze_slots(plan, functions)
     return plan
 

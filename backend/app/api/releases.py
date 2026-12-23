@@ -232,6 +232,10 @@ def publish(flow_id: str, payload: ReleaseCreate, db: Session = Depends(get_db))
     trimmed = trim_doc_fields(doc)
     # 先按 doc 里的 binding 探一遍真实签名：编译期靠它过滤参数，探测失败直接拦发布
     try:
+        from app.services.codegen import seal_projects, seal_plan
+        from app.services.engineering import invoke
+        invoke("publish")
+        locks = seal_projects(db, trimmed)
         probed = probe_doc(trimmed)
     except Exception as exc:
         logger.warning("接口探测异常（flow=%s）：%s", flow_id, exc)
@@ -246,6 +250,7 @@ def publish(flow_id: str, payload: ReleaseCreate, db: Session = Depends(get_db))
     version_no = (db.scalar(select(func.max(Release.version_no)).where(Release.flow_id == flow_id)) or 0) + 1
     try:
         plan = compile_doc(trimmed, flow.id, version_no, functions=probed)
+        seal_plan(db, trimmed, plan, locks)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=getattr(exc, "issues", []) or []) from exc
     except Exception as exc:  # 编译器的其他失败也按校验失败回给作者

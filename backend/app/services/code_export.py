@@ -1,30 +1,28 @@
-"""只导出实例启动时固定的代码，不携带运行数据和进程现场。"""
+"""Export SDK Python artifacts and the host runtime, never customer sources or state."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import zipfile
 from pathlib import Path
 
 from app.db import data_dir
+from .codegen import checked_release, write_release
+from .sdk_flow import SDK_FILES
 
 MAX_CODE_BYTES = 200 * 1024 * 1024
 SOURCE_SUFFIXES = {'.py', '.pyi'}
 
 README = """# 生成的诊断代码
 
-此包来自实例启动时固定的代码副本，不重新读取当前登记工程，也不启动新诊断。
+包含流程入口 flow.py、SDK 编译产物和依赖清单、诊断运行库、配置模板和参数说明。
+不含外部工程源码、解释器、第三方库、数据文件和运行现场。
 
-目录：flow.py（流程）、runtime/（运行库）、modules/（业务 Python 源码）、
-configuration.json（运行配置模板）、inputs.json（启动参数说明）。
-
-本包不含 Python、第三方依赖、上传文件、业务数据文件、实际启动输入、运行结果或 pickle 现场。
-仅收集 .py/.pyi 源码；原模块需要的模型、模板、原生库或其他资源请自行准备。
-
-运行前：
-1. 准备 Python 及原业务工程依赖。默认各工程使用当前 Python；需要不同解释器时，
-   修改 configuration.json 的 projects.<工程名>.python。
+1. 按 external-projects.json 将相应版本的获授权工程放到各自的 modules 子目录。
+   版本摘要用于标识依赖，不能恢复源码。请准备相应依赖并按需在 configuration.json
+   的 projects.<工程名>.python 中配置本机解释器。
 2. 按 inputs.json 填写 configuration.json 的 input。null 是待填占位，不是原实例输入。
    全局输入在 input.global，函数级输入在 input.scope.<函数名>。
 3. 如果需要文件，请另行准备。使用上传引用的接口需要在 files/<摘要前两位>/<摘要>
@@ -37,37 +35,28 @@ configuration.json（运行配置模板）、inputs.json（启动参数说明）
 """
 
 
-def build_code_export(instance_id: str, inputs: list[dict]):
-    directory = data_dir() / 'executions' / instance_id
-    configuration_file = directory / 'configuration.json'
-    flow = directory / 'flow.py'
-    if not configuration_file.is_file() or not flow.is_file():
-        raise ValueError('该实例尚未生成执行代码，或生成目录已不存在')
-    try:
-        configuration = json.loads(configuration_file.read_text(encoding='utf-8'))
-        projects = configuration['projects']
-        if not isinstance(projects, dict):
-            raise ValueError('工程配置无效')
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError('生成代码的配置缺失或损坏，无法导出') from exc
+def build_code_export(db, release, inputs, instance_id=None):
+    plan, doc = checked_release(db, release)
+    if instance_id:
+        directory = data_dir() / 'executions' / instance_id
+        return _archive(directory, plan, doc, inputs)
+    with tempfile.TemporaryDirectory(prefix="release-") as tmp:
+        directory = Path(tmp)
+        write_release(directory, plan)
+        return _archive(directory, plan, doc, inputs)
 
-    sources = [(flow, 'flow.py')]
-    base = directory.resolve()
+
+def _archive(directory, plan, doc, inputs):
+    sources = [(directory / name, name) for name in sorted(SDK_FILES | {"flow.py"})]
+    if any(not path.is_file() for path, _ in sources):
+        raise ValueError('该实例尚未生成 SDK 执行代码，或生成目录已不存在')
     roots = [(directory / 'runtime', 'runtime')]
-    normalized = {}
-    for name, spec in projects.items():
-        # 源码目录取自生成时的记录，不按工程名重算哈希：改名或换哈希口径都不该让存量实例导不出
-        if not isinstance(spec, dict) or not isinstance(spec.get('path'), str) or not spec['path']:
-            raise ValueError(f'工程配置缺少源码目录：{name}')
-        source = Path(spec['path'])
-        source = (base / source if not source.is_absolute() else source).resolve()
-        if not source.is_relative_to(base):
-            raise ValueError(f'工程源码目录不在实例生成目录内：{name}')
-        relative = source.relative_to(base).as_posix()
-        if relative in {'', '.'}:
-            raise ValueError(f'工程源码目录不合法：{name}')
-        roots.append((source, relative))
-        normalized[name] = {**spec, 'path': relative, 'python': None}
+    normalized, dependencies = {}, {}
+    for name, spec in plan["sdk"]["projects"].items():
+        relative = "modules/" + hashlib.sha256(name.encode()).hexdigest()[:16]
+        normalized[name] = {"name": name, "module": spec["module"], "path": relative, "python": None}
+        dependencies[name] = {"path": relative, "module": spec["module"],
+                              "version": spec["lock"]["Digest"], "content": spec["content"]}
     for root, prefix in roots:
         if not root.is_dir() or root.is_symlink():
             raise ValueError(f'代码目录缺失：{prefix}')
@@ -93,7 +82,7 @@ def build_code_export(instance_id: str, inputs: list[dict]):
                        if key in field})
         bucket = context['scope'].setdefault(field['function'], {}) if field.get('scope') == 'function' else context['global']
         bucket[field['name']] = None
-    template = {key: configuration.get(key) for key in ('meta',)}
+    template = {"meta": {node["id"]: node for node in doc["nodes"]}}
     template.update(projects=normalized, input=context, runtime={'mode': 'serial', 'maxParallel': 4},
                     artifactRoot='local-artifacts', fileRoot='files')
     archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode='w+b')
@@ -109,6 +98,7 @@ def build_code_export(instance_id: str, inputs: list[dict]):
                 package.write(path, name)
             package.writestr('configuration.json', json.dumps(template, ensure_ascii=False, indent=2))
             package.writestr('inputs.json', json.dumps(fields, ensure_ascii=False, indent=2))
+            package.writestr('external-projects.json', json.dumps(dependencies, ensure_ascii=False, indent=2))
             package.writestr('README.md', README)
         archive.seek(0)
         return archive

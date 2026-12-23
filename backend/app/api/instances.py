@@ -187,6 +187,12 @@ def start_instance(
         if release is None:
             raise HTTPException(status_code=409, detail="流程还没有发布版本")
 
+    try:
+        from app.services.codegen import checked_release
+        checked_release(db, release)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     frozen = release_inputs(release)
     context = normalize_start_input(payload.input)
     apply_defaults(frozen, context)
@@ -330,6 +336,22 @@ def switch_to_auto(
     return instance_payload(db, get_instance_or_404(db, instance_id))
 
 
+@router.get('/releases/{release_id}/code-export')
+def export_release_code(release_id: str, db: Session = Depends(get_db)) -> StreamingResponse:
+    from app.services.code_export import build_code_export
+
+    release = db.get(Release, release_id)
+    if not release:
+        raise HTTPException(status_code=404, detail='发布版本不存在')
+    try:
+        archive = build_code_export(db, release, release_inputs(release))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return StreamingResponse(iter(lambda: archive.read(64 * 1024), b''), media_type='application/zip',
+        headers={'Content-Disposition': f'attachment; filename="release-{release.id}-code.zip"'},
+        background=BackgroundTask(archive.close))
+
+
 @router.get('/instances/{instance_id}/code-export')
 def export_code(instance_id: str, db: Session = Depends(get_db)) -> StreamingResponse:
     from app.services.code_export import build_code_export
@@ -341,7 +363,7 @@ def export_code(instance_id: str, db: Session = Depends(get_db)) -> StreamingRes
     if release is None:
         raise HTTPException(status_code=409, detail='实例的发布版本不存在')
     try:
-        archive = build_code_export(instance.id, release_inputs(release))
+        archive = build_code_export(db, release, release_inputs(release), instance.id)
     except (ValueError, OSError) as exc:
         logger.warning('导出实例代码失败 instance=%s error=%s', instance.id, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc

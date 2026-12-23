@@ -16,7 +16,8 @@ from app import models
 from app.db import data_dir
 from app.services.flow_format import expand
 from app.services.signatures import projects_in
-from app.services.compiler import compile_doc
+from .engineering import invoke
+from .sdk_flow import compile_python, digest, write_program
 
 logger = logging.getLogger(__name__)
 
@@ -66,67 +67,121 @@ def penetrate(plan):
     return {**plan, "steps": penetrated}
 
 
-def generate(plan):
-    steps = plan["steps"]
-    names = {key: "node_" + hashlib.sha256(key.encode()).hexdigest()[:16] for key in steps}
-    lines = [
-        '"""生成的诊断流程；命令行运行 python flow.py --help。"""',
-        "from runtime.generated_runtime import main", "",
-    ]
-    for node_id, step in steps.items():
-        lines += [f"def {names[node_id]}(ctx):", f"    branch = ctx.execute({node_id!r}, {step!r})"]
-        for branch, targets in (step.get("next") or {}).items():
-            lines += [f"    if branch == {branch!r}:", f"        return {targets!r}"]
-        lines += ["    return []", ""]
-    lines += ["NODES = {"]
-    lines += [f"    {key!r}: {name}," for key, name in names.items()]
-    lines += ["}", f"ENTRY = {plan['entry']!r}", "", 'if __name__ == "__main__":',
-              "    raise SystemExit(main(NODES, ENTRY))", ""]
-    return "\n".join(lines)
+def _source_inputs(root):
+    """Use identical exclusions for the source pin and execution snapshot."""
+    files = {}
+    ignore = _ignore(root, data_dir().resolve())
+    for parent, dirs, names in os.walk(root, onerror=_raise_walk_error):
+        excluded = ignore(parent, dirs + names)
+        dirs[:] = [name for name in dirs if name not in excluded]
+        for name in sorted(set(names) - excluded):
+            path = Path(parent, name)
+            if (path.suffix in {".py", ".pyi", ".pyd", ".so", ".lock"} or
+                    name in {"pyproject.toml", "requirements.txt", "Pipfile", ".oliveignore"}):
+                with path.open("rb") as file:
+                    files[path.relative_to(root).as_posix()] = hashlib.file_digest(file, "sha256").hexdigest()
+    if not files:
+        raise ValueError(f"工程目录没有可锁定的源码：{root}")
+    return files
 
 
-def prepare(db, instance, release, runtime, resume=None):
-    """启动时固定工程源码，之后的进程和回退均使用此目录。
+def _raise_walk_error(error):
+    raise error
 
-    resume 供手动转自动使用：给定时把开始节点的出线改成这些节点，
-    先跑完开始节点的构造槽与拉取槽，再跳回手动停住的位置继续。
-    """
-    directory = data_dir() / "executions" / instance.id
-    directory.mkdir(parents=True, exist_ok=True)
-    revision = db.get(models.Revision, release.revision_id)
-    if revision is None:
-        raise ValueError("发布流程定义不存在")
-    doc = expand(json.loads(revision.json))
-    projects = {}
-    storage = data_dir().resolve()
-    snapshot = _release_modules(db, release, doc, storage)
+
+def _ignore(source, storage):
+    extra = shutil.ignore_patterns(*_extra_ignores(source))
+
+    def ignore(parent, names):
+        skipped = set(_IGNORED(parent, names)) | set(extra(parent, names))
+        for name in set(names) - skipped:
+            path = Path(parent, name)
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise ValueError(f"工程包含链接，请先在 .oliveignore 中排除：{path}")
+            if path.resolve() == storage:
+                skipped.add(name)
+        return skipped
+
+    return ignore
+
+
+def seal_projects(db, doc, expected=None):
+    from .projects import resolve_python
+
+    locks = {}
+    if expected is not None and set(expected) != projects_in(doc):
+        raise ValueError("发布版本的工程清单不匹配")
     for name in sorted(projects_in(doc)):
         project = db.scalar(select(models.Project).where(models.Project.name == name))
         if project is None:
             raise ValueError(f"接入工程不存在：{name}")
-        key = hashlib.sha256(name.encode()).hexdigest()[:16]
-        target = snapshot / key
-        # 组合模式在流程里配置构造器或工厂，登记行的 factory 不参与生成
-        projects[name] = {"name": name, "path": str(target), "module": project.module,
-                          "factory": "", "python": project.python}
-        logger.info("实例 %s 引用发布快照：工程=%s 副本=%s module=%s python=%s",
-                    instance.id, name, target, project.module, project.python or "后端默认")
-    from types import SimpleNamespace
-    from .slots import probe_slots
-    signatures = probe_slots(doc, {
-        name: SimpleNamespace(**spec) for name, spec in projects.items()
-    }) if projects else {}
-    errors = [f"{name}: {entry['error']}" for name, entry in signatures.items() if isinstance(entry, dict)]
-    if errors:
-        raise ValueError("槽位接口探测失败：" + "；".join(errors))
-    plan = compile_doc(doc, instance.flow_id, release.version_no, functions=signatures)
+        source = Path(project.path).resolve()
+        if source.is_relative_to(data_dir().resolve()):
+            raise ValueError("接入工程不能位于平台运行数据目录中")
+        previous = expected[name] if expected is not None else {}
+        try:
+            files = _source_inputs(source)
+            lock = invoke("pin", project="p" + digest(project.id)[:32],
+                          revision=digest([project.module, project.python, files]),
+                          root=str(source), python=resolve_python(project), inputs=sorted(files),
+                          lock=previous.get("lock"))
+        except (ValueError, OSError) as exc:
+            raise ValueError(f"工程 {name}：{exc}") from exc
+        locks[name] = {"lock": lock, "content": digest(files), "module": project.module}
+    if expected is not None and expected != locks:
+        raise ValueError("工程签名不符，请核对后重新发布")
+    return locks
+
+
+def seal_plan(db, doc, plan, locks):
+    files, _ = compile_python(penetrate(plan))
+    seal_projects(db, doc, locks)
+    plan["sdk"] = {"projects": locks, "artifact": digest(files), "document": digest(doc)}
+
+
+def checked_release(db, release):
+    if release is None:
+        raise ValueError("发布版本不存在")
+    plan = json.loads(release.plan_json)
+    if not plan.get("sdk"):
+        raise ValueError("历史发布版本没有 SDK 版本锁，请转换为可编辑副本并重新发布")
+    invoke("use")
+    revision = db.get(models.Revision, release.revision_id)
+    if revision is None:
+        raise ValueError("发布流程定义不存在")
+    doc = expand(json.loads(revision.json))
+    if digest(doc) != plan["sdk"]["document"]:
+        raise ValueError("发布流程定义与 SDK 版本锁不符")
+    seal_projects(db, doc, plan["sdk"]["projects"])
+    return plan, doc
+
+
+def write_release(directory, plan, resume=None):
     if resume:
-        entry = plan["entry"]
-        plan["steps"][entry]["next"] = {"default": list(dict.fromkeys(resume))}
+        plan["steps"][plan["entry"]]["next"] = {"default": list(dict.fromkeys(resume))}
     plan = penetrate(plan)
     package = Path(__file__).resolve().parents[1] / "worker"
     shutil.copytree(package, directory / "runtime", ignore=shutil.ignore_patterns("__pycache__"))
-    (directory / "flow.py").write_text(generate(plan), encoding="utf-8")
+    write_program(directory, plan, None if resume else plan["sdk"]["artifact"])
+    return plan
+
+
+def prepare(db, instance, release, runtime, resume=None):
+    """Only execution creates a shared, content-checked source snapshot."""
+    from .projects import resolve_python
+    plan, doc = checked_release(db, release)
+    directory = data_dir() / "executions" / instance.id
+    directory.mkdir(parents=True, exist_ok=True)
+    projects = {}
+    snapshot = _release_modules(db, release, doc, data_dir().resolve())
+    for name, sealed in plan["sdk"]["projects"].items():
+        project = db.scalar(select(models.Project).where(models.Project.name == name))
+        target = snapshot / hashlib.sha256(name.encode()).hexdigest()[:16]
+        if digest(_source_inputs(target)) != sealed["content"]:
+            raise ValueError(f"工程 {name} 的执行副本与发布版本不符")
+        projects[name] = {"name": name, "path": str(target), "module": project.module,
+                          "python": resolve_python(project)}
+    plan = write_release(directory, plan, resume)
     snapshot = db.get(models.Snapshot, instance.snapshot_id)
     configuration = {
         "projects": projects, "runtime": runtime,
@@ -173,16 +228,7 @@ def _release_modules(db, release, doc, storage: Path) -> Path:
         if source == storage or source.is_relative_to(storage):
             raise ValueError("接入工程不能位于平台运行数据目录中")
 
-        patterns = _IGNORED
-        extra = _extra_ignores(source)
-        if extra:
-            patterns = lambda path, names, extra=extra: set(_IGNORED(path, names)) | set(
-                shutil.ignore_patterns(*extra)(path, names))
-
-        def ignore(path, names, source=source, patterns=patterns):
-            return set(patterns(path, names)) | {
-                item for item in names if (Path(path) / item).resolve() == storage
-            }
+        ignore = _ignore(source, storage)
 
         # 两个实例同时启动时只让一个复制，另一个等它复制完再复用
         lock = root / f".{key}.lock"
@@ -199,7 +245,11 @@ def _release_modules(db, release, doc, storage: Path) -> Path:
                 time.sleep(0.1)
         try:
             if not target.is_dir():
-                shutil.copytree(source, target, ignore=ignore)
+                import tempfile
+                with tempfile.TemporaryDirectory(dir=root) as folder:
+                    staged = Path(folder) / key
+                    shutil.copytree(source, staged, ignore=ignore)
+                    staged.rename(target)
         finally:
             lock.unlink(missing_ok=True)
     return root
