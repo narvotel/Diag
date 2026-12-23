@@ -275,7 +275,7 @@ def probe_slots(doc, projects=None):
             catalogues[cache_key] = probe({
                 "name": project_name, "path": project.path, "python": project.python,
                 "module": module or project.module, "catalog": True,
-            }) if project else {"error": "工程未登记"}
+            }) if project and (module or project.module) else {"error": "请重新选择接口以绑定模块"} if project else {"error": "工程未登记"}
         catalog = catalogues[cache_key]
         entry = next((item for item in catalog.get("functions", []) if item["name"] == interface), None)
         if key in result:

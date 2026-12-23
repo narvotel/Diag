@@ -6,7 +6,6 @@ import { errorText } from '@/services/api'
 import {
   createProject,
   deleteProject,
-  fetchProjectCatalog,
   listProjects,
   refreshProject,
   updateProject,
@@ -27,8 +26,7 @@ const form = ref<CreateProjectPayload>({
   name: '',
   path: '',
   module: '',
-  python: 'python',
-  factory: '',
+  python: '',
 })
 
 const drawerVisible = ref(false)
@@ -41,7 +39,7 @@ const editVisible = ref(false)
 const editSaving = ref(false)
 const editingId = ref<string | null>(null)
 const editName = ref('')
-const editForm = ref({ path: '', module: '', python: '', factory: '' })
+const editForm = ref({ path: '', module: '', python: '' })
 const deletingId = ref<string | null>(null)
 
 async function load(): Promise<void> {
@@ -61,28 +59,28 @@ onMounted(() => {
 })
 
 function openCreate(): void {
-  form.value = { name: '', path: '', module: '', python: 'python', factory: '' }
+  form.value = { name: '', path: '', module: '', python: '' }
   createVisible.value = true
 }
 
 async function submitCreate(): Promise<void> {
   const payload = form.value
-  if (!payload.name.trim() || !payload.path.trim() || !payload.module.trim()) {
-    ElMessage.warning('名称、路径、模块为必填')
+  if (!payload.name.trim() || !payload.path.trim()) {
+    ElMessage.warning('名称、路径为必填')
     return
   }
   submitting.value = true
   try {
-    await createProject({
+    const created = await createProject({
       name: payload.name.trim(),
       path: payload.path.trim(),
       module: payload.module.trim(),
-      python: payload.python.trim() || 'python',
-      factory: payload.factory.trim(),
+      python: payload.python.trim(),
     })
     createVisible.value = false
     ElMessage.success('工程已登记')
     await load()
+    await openFunctions(created)
   } catch (err) {
     ElMessage.error(errorText(err, '登记工程失败'))
   } finally {
@@ -97,7 +95,6 @@ function openEdit(row: Project): void {
     path: row.path,
     module: row.module,
     python: row.python,
-    factory: row.factory,
   }
   editVisible.value = true
 }
@@ -106,18 +103,16 @@ async function submitEdit(): Promise<void> {
   const id = editingId.value
   if (!id) return
   const payload = editForm.value
-  if (!payload.path.trim() || !payload.module.trim()) {
-    ElMessage.warning('路径、模块为必填')
+  if (!payload.path.trim()) {
+    ElMessage.warning('路径为必填')
     return
   }
   editSaving.value = true
   try {
-    // 解释器留空传空串，由后端清成 NULL 回落默认解释器；这里不能跟登记一样补 'python'，否则清不掉
     await updateProject(id, {
       path: payload.path.trim(),
       module: payload.module.trim(),
       python: payload.python.trim(),
-      factory: payload.factory.trim(),
     })
     editVisible.value = false
     ElMessage.success('工程已更新')
@@ -156,9 +151,7 @@ async function remove(row: Project): Promise<void> {
 }
 
 async function discover(row: Project): Promise<ProjectFunctions> {
-  return row.factory
-    ? refreshProject(row.id)
-    : { functions: await fetchProjectCatalog(row.id, row.module), error: null }
+  return refreshProject(row.id)
 }
 
 async function refresh(row: Project): Promise<void> {
@@ -213,7 +206,7 @@ function signatureText(fn: ProjectFunction): string {
     return `${param.name}${annotation}${defaultValue}`
   })
   const returns = fn.returns ? ` -> ${fn.returns}` : ''
-  return `${fn.name}(${params.join(', ')})${returns}`
+  return `${fn.module ? fn.module + '.' : ''}${fn.name}(${params.join(', ')})${returns}`
 }
 </script>
 
@@ -244,9 +237,10 @@ function signatureText(fn: ProjectFunction): string {
       <el-table v-loading="loading" :data="projects" row-key="id" class="table">
         <el-table-column prop="name" label="名称" min-width="140" />
         <el-table-column prop="path" label="路径" min-width="240" show-overflow-tooltip />
-        <el-table-column prop="module" label="模块" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="module" label="模块" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.module || '自动发现' }}</template>
+        </el-table-column>
         <el-table-column prop="python" label="解释器" width="160" show-overflow-tooltip />
-        <el-table-column prop="factory" label="工厂" width="100" />
         <el-table-column label="操作" width="300" align="right">
           <template #default="{ row }">
             <div class="row-actions">
@@ -286,14 +280,11 @@ function signatureText(fn: ProjectFunction): string {
         <el-form-item label="工程路径" required>
           <el-input v-model="form.path" placeholder="D:/projects/cooling" />
         </el-form-item>
-        <el-form-item label="模块" required>
-          <el-input v-model="form.module" placeholder="cooling.api" />
+        <el-form-item label="模块">
+          <el-input v-model="form.module" placeholder="留空自动发现，或填写 cooling.api" />
         </el-form-item>
         <el-form-item label="解释器">
-          <el-input v-model="form.python" placeholder="python" />
-        </el-form-item>
-        <el-form-item label="工厂函数">
-          <el-input v-model="form.factory" placeholder="槽位接入留空，对象在流程里构造" />
+          <el-input v-model="form.python" placeholder="留空则使用后端默认解释器" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -311,14 +302,11 @@ function signatureText(fn: ProjectFunction): string {
         <el-form-item label="工程路径" required>
           <el-input v-model="editForm.path" placeholder="D:/projects/cooling" />
         </el-form-item>
-        <el-form-item label="模块" required>
-          <el-input v-model="editForm.module" placeholder="cooling.api" />
+        <el-form-item label="模块">
+          <el-input v-model="editForm.module" placeholder="留空自动发现，或填写 cooling.api" />
         </el-form-item>
         <el-form-item label="解释器">
           <el-input v-model="editForm.python" placeholder="留空则使用后端默认解释器" />
-        </el-form-item>
-        <el-form-item label="工厂函数">
-          <el-input v-model="editForm.factory" placeholder="槽位接入留空，对象在流程里构造" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -331,7 +319,7 @@ function signatureText(fn: ProjectFunction): string {
       <div v-loading="functionsLoading" class="functions">
         <el-alert v-if="functionsError" :title="functionsError" type="error" :closable="false" show-icon />
         <el-empty v-if="!functionsLoading && !functionsError && !functions.length" description="没有发现可用接口" :image-size="60" />
-        <div v-for="fn in functions" :key="fn.name" class="function">
+        <div v-for="fn in functions" :key="`${fn.module}:${fn.name}`" class="function">
           <div class="signature">{{ signatureText(fn) }}</div>
           <div v-if="fn.doc" class="doc">{{ fn.doc }}</div>
         </div>

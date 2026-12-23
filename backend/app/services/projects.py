@@ -1,24 +1,21 @@
-"""工程接口发现：起子进程跑 app/worker/probe.py，读回函数签名。
-
-probe 脚本由引擎层提供，缺失或崩溃都不应让 API 冒 500，只在返回值里带 error。
-"""
+"""SDK 静态发现与受授权的 Python 签名探测。"""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
-import subprocess
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from app.db import BACKEND_DIR
+from .engineering import invoke
 
 logger = logging.getLogger(__name__)
 
-PROBE_TIMEOUT_SECONDS = 60
 
 
 def probe_script() -> Path:
@@ -34,7 +31,10 @@ def _field(project: Any, name: str) -> Any:
 def resolve_python(project: Any) -> str:
     raw = _field(project, "python")
     if isinstance(raw, str) and raw.strip():
-        return raw.strip()
+        found = shutil.which(raw.strip())
+        if not found:
+            raise ValueError(f"找不到解释器：{raw}")
+        return os.path.abspath(found)
     # 未登记解释器时用当前进程的解释器，即 backend/.venv 里的那个
     return sys.executable
 
@@ -59,8 +59,6 @@ def _normalize(payload: Any) -> dict[str, Any]:
                             "required": bool(param.get("required", False)),
                             # 发布侧要区分「真默认值」和 repr 兜底值
                             "defaultTrusted": bool(param.get("defaultTrusted", True)),
-                            # 发布侧要区分「真默认值」和 repr 兜底值
-                            "defaultTrusted": bool(param.get("defaultTrusted", True)),
                         }
                     )
                 elif isinstance(param, str):
@@ -72,7 +70,7 @@ def _normalize(payload: Any) -> dict[str, Any]:
                     "returns": item.get("returns"),
                 }
             )
-            for key in ('doc', 'kind', 'fingerprint', 'interfaceError', 'variadicKeywords', "protocol", "version", "configParams", "manualFields",
+            for key in ('module', 'doc', 'kind', 'fingerprint', 'interfaceError', 'variadicKeywords', "protocol", "version", "configParams", "manualFields",
                         "automaticAcquisition", "automaticJudgment", "methods", "resources"):
                 if key in item:
                     functions[-1][key] = item[key]
@@ -100,78 +98,34 @@ def _extract_json(stdout: str) -> Any:
     raise ValueError("probe 输出无法解析为 JSON")
 
 
+def discover(project):
+    path = _field(project, "path")
+    if not path or not Path(path).is_dir():
+        raise ValueError(f"工程目录不存在：{path}")
+    module = (_field(project, "module") or "").strip()
+    if module:
+        return [module]
+    discovery = invoke("discover", root=str(Path(path).resolve()))
+    modules = [m for m in discovery["modules"] if all(
+        part.isidentifier() and part != "__main__" for part in m.split(".")
+    )]
+    if not modules and discovery.get("diagnostics"):
+        raise ValueError(discovery["diagnostics"][0])
+    return modules
+
+
 def probe(project: Any) -> dict[str, Any]:
-    script = probe_script()
-    if not script.is_file():
-        logger.warning("缺少接口发现脚本：%s", script)
-        return {"functions": [], "error": "app/worker/probe.py 尚未就绪"}
-
-    project_path = _field(project, "path") or ""
-    payload = {
-        "name": _field(project, "name") or "",
-        "path": project_path,
-        "module": _field(project, "module") or "",
-        "factory": _field(project, "factory"),
-        'catalog': bool(_field(project, 'catalog')),
-    }
-
-    handle = tempfile.NamedTemporaryFile(
-        mode="w", suffix=".json", prefix="olive-probe-", delete=False, encoding="utf-8"
-    )
     try:
-        json.dump(payload, handle, ensure_ascii=False)
-        handle.close()
-        request_path = handle.name
-    except OSError as exc:
-        handle.close()
-        logger.warning("写 probe 请求文件失败：%s", exc)
-        return {"functions": [], "error": f"准备请求失败：{exc}"}
-
-    cwd = Path(project_path) if project_path and Path(project_path).is_dir() else BACKEND_DIR
-    env = dict(os.environ)
-    # stdio 编码在解释器启动时就固定了，只能启动前指定；子进程里改环境变量不起作用。
-    # 只动 stdio：PYTHONUTF8=1 会连 open() 的默认编码一起改成 UTF-8，打挂读 GBK 文件的业务脚本
-    env["PYTHONIOENCODING"] = "utf-8"
-    parts = [str(BACKEND_DIR)]
-    if project_path:
-        parts.append(str(Path(project_path)))
-    if env.get("PYTHONPATH"):
-        parts.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(parts)
-
-    try:
-        completed = subprocess.run(
-            [resolve_python(project), str(script), request_path],
-            cwd=str(cwd),
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=PROBE_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        logger.warning("接口发现超时：%s", project_path)
-        return {"functions": [], "error": f"接口发现超时（{PROBE_TIMEOUT_SECONDS}s）"}
-    except UnicodeDecodeError as exc:
-        logger.warning("接口发现输出不是 UTF-8（%s）：%s", project_path, exc)
-        return {"functions": [], "error": f"probe 输出不是 UTF-8：{exc}"}
-    except OSError as exc:
-        logger.warning("接口发现启动失败：%s", exc)
-        return {"functions": [], "error": f"解释器启动失败：{exc}"}
-    finally:
-        try:
-            os.unlink(request_path)
-        except OSError:
-            pass
-
-    if completed.returncode != 0:
-        tail = (completed.stderr or completed.stdout or "").strip().splitlines()[-8:]
-        message = " / ".join(tail) or f"probe 退出码 {completed.returncode}"
-        logger.warning("接口发现失败（%s）：%s", project_path, message)
-        return {"functions": [], "error": message}
-
-    try:
-        return _normalize(_extract_json(completed.stdout))
-    except ValueError as exc:
-        logger.warning("接口发现输出异常（%s）：%s", project_path, exc)
+        modules = discover(project)
+        if not modules:
+            return {"functions": [], "error": "SDK 未发现公开接口，请指定模块或检查工程路径"}
+        config = {"path": str(Path(_field(project, "path")).resolve()), "modules": modules}
+        with tempfile.TemporaryDirectory(prefix="engineering-") as folder:
+            request = Path(folder) / "request.json"
+            request.write_text(json.dumps(config), encoding="utf-8")
+            output = invoke("probe", python=resolve_python(project), script=str(probe_script()),
+                            config=str(request))
+        return _normalize(_extract_json(output))
+    except (ValueError, OSError) as exc:
+        logger.warning("接口探测 %s: %s", _field(project, "name"), exc)
         return {"functions": [], "error": str(exc)}

@@ -26,3 +26,4 @@ examples/code-export-standalone/generated/
 data/
 !examples/voltage/data/
 !examples/voltage/data/readings.json
+backend/app/bin/

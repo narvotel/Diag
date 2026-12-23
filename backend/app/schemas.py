@@ -300,6 +300,7 @@ class ProjectParam(ApiModel):
 
 
 class ProjectFunction(ApiModel):
+    module: str = ''
     name: str
     doc: str | None = None
     kind: str | None = None
@@ -316,25 +317,22 @@ class ProjectOut(ApiModel):
     path: str
     module: str
     python: str | None = None
-    factory: str | None = None
     created_at: str
 
 
 class ProjectCreate(ApiModel):
     name: str = Field(min_length=1, max_length=200)
     path: str = Field(min_length=1)
-    module: str = Field(min_length=1, max_length=200)
+    module: str = Field(default='', max_length=200)
     python: str | None = None
-    factory: str | None = None
 
 
 class ProjectPatch(ApiModel):
     # 不含 name：工程名是组合配置的引用键，改名会让已发布的流程找不到实现
     path: str | None = Field(default=None, min_length=1)
-    module: str | None = Field(default=None, min_length=1, max_length=200)
+    module: str | None = Field(default=None, max_length=200)
     # 空串表示清空，与「不传」区分靠 model_fields_set
     python: str | None = None
-    factory: str | None = None
 
 
 class ProjectFunctions(ApiModel):
@@ -540,7 +538,6 @@ def make_project(project: Project) -> ProjectOut:
         path=project.path,
         module=project.module,
         python=project.python,
-        factory=project.factory,
         created_at=project.created_at,
     )
 

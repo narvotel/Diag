@@ -6,7 +6,6 @@ export interface Project {
   path: string
   module: string
   python: string
-  factory: string
 }
 
 export interface CreateProjectPayload {
@@ -14,7 +13,6 @@ export interface CreateProjectPayload {
   path: string
   module: string
   python: string
-  factory: string
 }
 
 /** 不含 name：工程名是流程 binding 的引用键，登记后不可改 */
@@ -22,7 +20,6 @@ export interface UpdateProjectPayload {
   path?: string
   module?: string
   python?: string
-  factory?: string
 }
 
 export interface ProjectFunctionParam {
@@ -33,6 +30,7 @@ export interface ProjectFunctionParam {
 }
 
 export interface ProjectFunction {
+  module?: string
   name: string
   doc?: string | null
   kind?: string
@@ -75,7 +73,6 @@ function normalizeProject(raw: unknown): Project | null {
     path: text(item.path) ?? '',
     module: text(item.module) ?? '',
     python: text(item.python) ?? '',
-    factory: text(item.factory) ?? '',
   }
 }
 
@@ -100,6 +97,7 @@ function normalizeFunction(raw: unknown): ProjectFunction | null {
     : []
   return {
     name,
+    module: text(item.module),
     doc: text(item.doc) ?? text(item.description) ?? null,
     kind: text(item.kind),
     interfaceError: text(item.interfaceError),

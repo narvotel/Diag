@@ -1,7 +1,7 @@
 """接口探针：在工程目录里 import 模块，输出公开函数的签名。
 
 用法：python app/worker/probe.py <config.json>
-config: {"path": ..., "module": ..., "python": ..., "factory": ...}
+config: {"path": ..., "modules": [...]}
 
 为什么用子进程：业务工程可能有自己的依赖与副作用，不能污染 API 进程。
 """
@@ -13,7 +13,8 @@ import inspect
 import hashlib
 import json
 import sys
-import traceback
+import os
+from pathlib import Path
 
 if __package__:
     from . import node_sdk
@@ -43,61 +44,29 @@ def main() -> int:
     real_stdout = sys.stdout
     sys.stdout = sys.stderr
     try:
-        functions = _discover(config)
-        payload = {"functions": functions}
-    except BaseException as exc:  # noqa: BLE001 - 导入期任何异常都要报回
-        payload = {"functions": [], "error": f"{exc}\n{traceback.format_exc()}"}
+        root = Path(config["path"]).resolve()
+        sys.path.insert(0, str(root))
+        os.chdir(root)
+        functions, errors = [], []
+        for name in config["modules"]:
+            try:
+                if not all(part.isidentifier() for part in name.split(".")):
+                    raise ValueError("模块名不合法")
+                base = root.joinpath(*name.split("."))
+                files = [base.with_suffix(".py"), base / "__init__.py"]
+                if not any(f.is_file() and f.resolve().is_relative_to(root) for f in files):
+                    raise ValueError("工程中找不到该模块")
+                module = importlib.import_module(name)
+                origin = Path(module.__file__).resolve()
+                if origin not in [f.resolve() for f in files] or not origin.is_relative_to(root):
+                    raise ValueError("导入了工程之外的同名模块")
+                functions.extend(dict(item, module=name) for item in _catalog(module))
+            except BaseException as exc:
+                errors.append(f"{name} 探测失败：{type(exc).__name__} {exc}")
     finally:
         sys.stdout = real_stdout
-    _emit(payload)
-    return 0 if "error" not in payload else 1
-
-
-def _discover(config: dict) -> list[dict]:
-    path = config.get("path") or ""
-    module_name = config.get("module") or ""
-    factory_name = config.get("factory") or ""
-    if path and path not in sys.path:
-        sys.path.insert(0, path)
-    if not module_name:
-        raise ValueError("module 为空")
-    module = importlib.import_module(module_name)
-
-    if config.get('catalog'):
-        return _catalog(module)
-
-    if not factory_name:
-        return _module_functions(module)
-
-    target = _resolve(module, factory_name)
-    if inspect.isclass(target):
-        return _class_functions(target)
-    if callable(target):
-        annotation = inspect.signature(target).return_annotation
-        api_class = annotation if inspect.isclass(annotation) else None
-        if api_class is not None:
-            return _class_functions(api_class)
-        return [_describe(factory_name, target)]
-    raise TypeError(f"factory 不是可调用对象：{factory_name}")
-
-
-def _module_functions(module) -> list[dict]:
-    names = getattr(module, "__all__", None)
-    if names is None:
-        names = [
-            name
-            for name, obj in vars(module).items()
-            if not name.startswith("_")
-            and callable(obj) and not inspect.isclass(obj)
-            and getattr(obj, "__module__", None) == module.__name__
-        ]
-    result = []
-    for name in names:
-        obj = getattr(module, name, None)
-        if callable(obj) and not inspect.isclass(obj):
-            result.append(_describe(name, obj))
-    result.sort(key=lambda item: item["name"])
-    return result
+    _emit({"functions": functions, "error": "；".join(errors) or None})
+    return 0
 
 
 def _catalog(module):
@@ -132,15 +101,6 @@ def _class_functions(cls: type) -> list[dict]:
             result.append(_describe(name, func))
     result.sort(key=lambda item: item["name"])
     return result
-
-
-def _resolve(module, dotted: str):
-    obj = module
-    for part in dotted.split("."):
-        obj = getattr(obj, part)
-        if obj is None:
-            raise AttributeError(dotted)
-    return obj
 
 
 def _describe(name: str, func) -> dict:
@@ -218,7 +178,7 @@ def _plain(value) -> bool:
 
 def _emit(payload: dict) -> None:
     text = json.dumps(payload, ensure_ascii=False)
-    sys.stdout.write(text + "\n")
+    sys.stdout.write("\n" + text + "\n")
     sys.stdout.flush()
 
 

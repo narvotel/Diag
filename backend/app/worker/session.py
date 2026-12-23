@@ -1,7 +1,7 @@
 """会话子进程：常驻一个业务工程实例，按 JSON 行接收调用。
 
 用法：python app/worker/session.py <config.json>
-config: {"path": ..., "module": ..., "factory": ...}
+config: {"path": ..., "module": ...}
 
 协议（stdin/stdout，每行一个 JSON）：
 请求 {"id": "1", "function": "judge", "args": {...}}
@@ -89,20 +89,8 @@ def _bootstrap(config: dict):
         if path not in sys.path:
             sys.path.insert(0, path)
     module_name = config.get("module") or ""
-    if not module_name:
-        raise ValueError("module 为空")
-    module = importlib.import_module(module_name)
-    factory = config.get("factory") or ""
-    if not factory:
-        return module
-    obj = module
-    for part in str(factory).split("."):
-        obj = getattr(obj, part)
-    if inspect.isclass(obj):
-        return obj()
-    if callable(obj):
-        return obj()
-    raise TypeError(f"factory 不可调用：{factory}")
+    # 自动发现时模块由每个槽位携带。
+    return importlib.import_module(module_name) if module_name else None
 
 
 def _resolve_callable(target, name: str):

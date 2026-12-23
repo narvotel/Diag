@@ -182,7 +182,6 @@ class Project(Base):
     path: Mapped[str] = mapped_column(Text, nullable=False)
     module: Mapped[str] = mapped_column(String(200), nullable=False)
     python: Mapped[str | None] = mapped_column(Text, nullable=True)
-    factory: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[str] = mapped_column(String(32), nullable=False, default=now_iso)
 
 

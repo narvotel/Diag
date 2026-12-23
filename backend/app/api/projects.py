@@ -56,7 +56,6 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db)) -> Pro
         path=payload.path,
         module=payload.module,
         python=payload.python,
-        factory=payload.factory,
         created_at=now_iso(),
     )
     db.add(project)
@@ -80,11 +79,9 @@ def update_project(
         project.path = payload.path
     if "module" in fields and payload.module is not None:
         project.module = payload.module
-    # 空串是用户清空解释器/工厂的意图，库里统一存 NULL，与登记时的语义一致
+    # 空串是用户清空解释器的意图，库里统一存 NULL，与登记时的语义一致
     if "python" in fields:
         project.python = payload.python or None
-    if "factory" in fields:
-        project.factory = payload.factory or None
     db.commit()
     db.refresh(project)
     return make_project(project)
@@ -111,11 +108,11 @@ def project_functions(project_id: str, db: Session = Depends(get_db),
     if catalog:
         result = probe({'name': project.name, 'path': project.path,
                         'python': project.python, 'module': module or project.module,
-                        'factory': '', 'catalog': True})
+                        'catalog': True})
         logger.info('普通接口发现 project=%s module=%s count=%s error=%s',
                     project.name, module or project.module, len(result.get('functions', [])),
                     result.get('error'))
-        if result.get('error'):
-            raise HTTPException(status_code=422, detail=result['error'])
+        if result.get('error') and not result['functions']:
+            raise HTTPException(status_code=403 if '未授权' in result['error'] else 422, detail=result['error'])
         return [ProjectFunction(**item) for item in result['functions']]
     return _functions(project).functions

@@ -8,17 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
-import subprocess
-import sys
-import tempfile
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-PROBE = Path(__file__).resolve().parent.parent / "worker" / "probe.py"
 PROBE_TIMEOUT = 30.0
 
 
@@ -181,58 +175,6 @@ def _load_project(name: str):
 
 
 def _probe_project(project) -> tuple[list[dict] | None, str]:
-    """起子进程探测一个工程，返回 (函数表, 错误描述)。"""
-    config = {
-        "path": getattr(project, "path", "") or "",
-        "module": getattr(project, "module", "") or "",
-        "factory": getattr(project, "factory", "") or "",
-    }
-    if not config["module"]:
-        return None, "工程没有登记模块名"
-    python = getattr(project, "python", None) or sys.executable
-    cwd = config["path"] or None
-    # stdio 编码在解释器启动时就固定了，只能启动前指定；子进程里改环境变量不起作用。
-    # 只动 stdio：PYTHONUTF8=1 会连 open() 的默认编码一起改成 UTF-8，打挂读 GBK 文件的业务脚本
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-    fd, config_path = tempfile.mkstemp(prefix="diag-probe-", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(config, fh, ensure_ascii=False)
-        completed = subprocess.run(
-            [python, str(PROBE), config_path],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=PROBE_TIMEOUT,
-        )
-    except UnicodeDecodeError as exc:
-        return None, f"探针输出不是 UTF-8：{exc}"
-    except (OSError, subprocess.SubprocessError) as exc:
-        return None, f"探针启动失败：{exc}"
-    finally:
-        try:
-            os.remove(config_path)
-        except OSError:
-            pass
-
-    payload = None
-    for line in reversed((completed.stdout or "").strip().splitlines()):
-        try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            payload = parsed
-            break
-    if payload is None:
-        return None, (completed.stderr or "探针没有输出可解析结果").strip()[:500]
-
-    functions = payload.get("functions")
-    if not isinstance(functions, list):
-        return None, str(payload.get("error") or "探针输出缺少 functions")[:500]
-    error = str(payload.get("error") or "").strip()
-    if error and not functions:
-        return None, error[:500]
-    return functions, ""
+    from .projects import probe
+    result = probe(project)
+    return result["functions"] or None, result.get("error") or ""

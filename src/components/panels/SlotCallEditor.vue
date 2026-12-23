@@ -88,6 +88,7 @@ async function load(call: SlotCall): Promise<void> {
   try {
     catalogues[name] = await fetchProjectCatalog(project.id, call.module || project.module)
   } catch (error) {
+    delete catalogues[name]
     errors[name] = errorText(error, '读取接口失败')
   } finally {
     loading[name] = false
@@ -110,8 +111,15 @@ function projectChanged(name: string): void {
   void load(call)
 }
 
-function choose(name: string): void {
-  patch({ interface: name, function: name.split('.').at(-1) ?? name, arguments: {} })
+function optionKey(item: ProjectFunction): string {
+  return item.module ? item.module + ':' + item.name : item.name
+}
+
+function choose(key: string): void {
+  const item = choices.value.find((row) => optionKey(row) === key)
+  if (!item) return
+  const name = item.name
+  patch({ module: item.module || props.value?.module, interface: name, function: name.split('.').at(-1) ?? name, arguments: {} })
 }
 
 function setArgument(name: string, value?: SlotCall['arguments'][string]): void {
@@ -171,7 +179,7 @@ function clear(): void {
         </el-select>
         <div class="row">
           <el-input :model-value="value?.module" :disabled="readonly" size="small" placeholder="模块（默认用工程登记模块）"
-            @change="patch({ module: String($event) })" />
+            @change="patch({ module: String($event), interface: '', function: '', arguments: {} })" />
           <el-button size="small" :loading="loading[key]" @click="value && load(value)">读取接口</el-button>
         </div>
         <p v-if="errors[key]" class="error" role="alert">{{ errors[key] }}</p>
@@ -195,9 +203,9 @@ function clear(): void {
         </template>
 
         <label>接口</label>
-        <el-select :model-value="value?.interface || value?.function" :disabled="readonly" size="small" filterable
+        <el-select :model-value="selected ? optionKey(selected) : value?.interface || value?.function" :disabled="readonly" size="small" filterable
           placeholder="选择公开接口" @change="choose(String($event))">
-          <el-option v-for="item in choices" :key="item.name" :label="item.name" :value="item.name"
+          <el-option v-for="item in choices" :key="optionKey(item)" :label="optionKey(item)" :value="optionKey(item)"
             :disabled="Boolean(item.interfaceError)" />
         </el-select>
         <p v-if="selected?.doc" class="hint">{{ selected.doc }}</p>
