@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { PaletteItem } from '@/workbench'
 import { KIND_META, V1_KINDS } from '@/domain/kinds'
 import type { NodeKind } from '@/domain/types'
 import { NODE_DRAG_TYPE } from '@/components/nodes'
 
-const props = withDefaults(defineProps<{ disabled?: boolean }>(), { disabled: false })
+withDefaults(defineProps<{ disabled?: boolean }>(), { disabled: false })
 const availableKinds = V1_KINDS
 
 const emit = defineEmits<{
@@ -20,16 +21,6 @@ const descriptions: Partial<Record<NodeKind, string>> = {
   problemSolved: '标记当前路径已解决问题。如果串行诊断还有未排查的分支，可选择结束或继续。',
   escalation: '标记当前路径需要上级介入处理。这条路径在此结束，不再连接后继节点。',
 }
-
-function onDragStart(event: DragEvent, kind: NodeKind) {
-  if (props.disabled || !event.dataTransfer) {
-    event.preventDefault()
-    return
-  }
-  event.dataTransfer.setData(NODE_DRAG_TYPE, kind)
-  event.dataTransfer.setData('text/plain', kind)
-  event.dataTransfer.effectAllowed = 'copy'
-}
 </script>
 
 <template>
@@ -44,18 +35,15 @@ function onDragStart(event: DragEvent, kind: NodeKind) {
       :show-after="150"
       :popper-style="{ maxWidth: 'min(260px, 80vw)' }"
     >
-      <button
-        type="button"
-        class="palette-item"
+      <PaletteItem
         :data-kind="kind"
+        :value="kind"
+        :label="KIND_META[kind].label"
+        :color="KIND_META[kind].color"
         :disabled="disabled"
-        :draggable="!disabled"
-        @click="emit('add', kind)"
-        @dragstart="onDragStart($event, kind)"
-      >
-        <span class="swatch" aria-hidden="true" :style="{ background: KIND_META[kind].color }" />
-        <span>{{ KIND_META[kind].label }}</span>
-      </button>
+        :drag-type="NODE_DRAG_TYPE"
+        @choose="emit('add', $event)"
+      />
     </el-tooltip>
   </div>
 </template>
@@ -81,38 +69,8 @@ function onDragStart(event: DragEvent, kind: NodeKind) {
 }
 
 .palette-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 6px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: grab;
+  --diagram-accent: var(--el-color-primary);
+  --diagram-line: var(--el-border-color);
+  --diagram-faint: var(--el-fill-color-light);
 }
-
-.palette-item:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 1px;
-}
-
-.palette-item:hover {
-  border-color: var(--el-border-color);
-  background: var(--el-fill-color-light);
-}
-
-.palette-item:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
 </style>

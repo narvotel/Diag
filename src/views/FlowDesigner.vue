@@ -13,6 +13,8 @@ import {
   ZoomOut,
 } from '@element-plus/icons-vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import { WorkbenchLayout, WorkbenchPane } from '@/workbench'
+import { useSdk } from '@/components/canvas/engine'
 import FlowCanvas from '@/components/canvas/FlowCanvas.vue'
 import { layoutDoc } from '@/components/canvas/autolayout'
 import FlowPanel from '@/components/panels/FlowPanel.vue'
@@ -40,37 +42,11 @@ const storedPanel = Number(localStorage.getItem(PANEL_KEY))
 const panelWidth = ref(
   Number.isFinite(storedPanel) && storedPanel >= PANEL_MIN ? Math.min(PANEL_MAX, storedPanel) : 320,
 )
-const resizing = ref(false)
 
-function startResize(event: PointerEvent): void {
-  if (event.button !== 0) return
-  event.preventDefault()
-  resizing.value = true
-  const startX = event.clientX
-  const startWidth = panelWidth.value
-  const move = (moveEvent: PointerEvent): void => {
-    // 拖的是左边缘：往左拖变宽
-    const next = startWidth - (moveEvent.clientX - startX)
-    panelWidth.value = Math.min(PANEL_MAX, Math.max(PANEL_MIN, next))
-  }
-  const stop = (): void => {
-    resizing.value = false
-    localStorage.setItem(PANEL_KEY, String(panelWidth.value))
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-  }
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
+function rememberWidth(width: number) {
+  localStorage.setItem(PANEL_KEY, String(width))
 }
 
-function resetPanelWidth(): void {
-  panelWidth.value = 320
-  localStorage.setItem(PANEL_KEY, '320')
-}
 const canvas = ref<InstanceType<typeof FlowCanvas> | null>(null)
 
 const flowId = computed(() => String(route.params.id))
@@ -374,7 +350,7 @@ onBeforeRouteLeave(async () => {
 </script>
 
 <template>
-  <div class="designer">
+  <div class="designer" :class="{ 'diagram-theme': useSdk }">
     <AppHeader />
 
     <div class="toolbar">
@@ -458,7 +434,7 @@ onBeforeRouteLeave(async () => {
       <el-button :icon="Share" :disabled="!editor.editable" @click="autoLayout">自动布局</el-button>
     </div>
 
-    <div class="body" v-loading="editor.loading">
+    <WorkbenchLayout class="body" v-loading="editor.loading">
       <div class="canvas-area">
         <FlowCanvas
           v-if="editor.doc"
@@ -474,28 +450,20 @@ onBeforeRouteLeave(async () => {
         <el-empty v-else-if="!editor.loading" description="流程不存在或没有可编辑的文档" />
       </div>
 
-      <!-- 收起控件挂在属性栏自身边缘：收起后属性栏宽度归零，箭头仍贴在画布右缘可再点开 -->
-      <div class="panel-dock">
-        <button
-          type="button"
-          class="panel-toggle"
-          aria-controls="designer-properties"
-          :aria-expanded="propertiesExpanded"
-          :aria-label="propertiesExpanded ? '收起属性栏' : '展开属性栏'"
-          :title="propertiesExpanded ? '收起属性栏' : '展开属性栏'"
-          @click="propertiesExpanded = !propertiesExpanded"
+      <template #right>
+        <WorkbenchPane
+          id="designer-properties"
+          v-model:expanded="propertiesExpanded"
+          v-model:width="panelWidth"
+          label="属性栏"
+          :min-width="PANEL_MIN"
+          :max-width="PANEL_MAX"
+          :default-width="320"
+          @resize-end="rememberWidth"
         >
-          <el-icon>
-            <ArrowRight v-if="propertiesExpanded" />
-            <ArrowLeft v-else />
-          </el-icon>
-        </button>
-
-        <aside id="designer-properties" v-show="propertiesExpanded" class="panel" aria-label="属性栏"
-          :style="{ width: `${panelWidth}px` }">
-          <div class="panel-resizer" role="separator" aria-orientation="vertical"
-            :class="{ active: resizing }" title="拖动调整宽度，双击还原"
-            @pointerdown="startResize" @dblclick="resetPanelWidth" />
+          <template #toggle="{ expanded }">
+            <el-icon><ArrowRight v-if="expanded" /><ArrowLeft v-else /></el-icon>
+          </template>
           <NodePanel
             v-if="editor.selectedNode"
             :node="editor.selectedNode"
@@ -514,9 +482,9 @@ onBeforeRouteLeave(async () => {
             @update-meta="patchMeta"
             @publish="publish"
           />
-        </aside>
-      </div>
-    </div>
+        </WorkbenchPane>
+      </template>
+    </WorkbenchLayout>
 
     <el-dialog v-model="issuesVisible" title="校验问题" width="560px">
       <div class="issue-list">
@@ -604,79 +572,18 @@ onBeforeRouteLeave(async () => {
   border-radius: 0;
 }
 
-.body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
 .canvas-area {
-  flex: 1;
-  min-width: 0;
-  position: relative;
+  position: absolute;
+  inset: 0;
   background: var(--el-bg-color-page);
 }
 
-/* 属性栏底座：宽度由属性栏撑开，收起后归零；箭头绝对定位在底座左缘外侧，收起时随底座落到画布右缘 */
-.panel-dock {
-  display: flex;
-  flex: none;
-  position: relative;
-}
-
-.panel {
-  position: relative;
-  flex: none;
-  box-sizing: border-box;
-  min-width: 0;
-  height: 100%;
-  border-left: 1px solid var(--el-border-color-light);
-  background: var(--el-bg-color);
-  padding: 14px 16px 24px;
-  overflow: auto;
-}
-
-/* 左缘的拖拽条压在边框上，留 6px 好抓，视觉上只比发丝线略重 */
-.panel-resizer {
-  position: absolute;
-  top: 0;
-  left: -3px;
-  bottom: 0;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 4;
-}
-
-.panel-resizer:hover,
-.panel-resizer.active {
-  background: var(--el-color-primary-light-7);
-}
-
-/* 展开与收起共用同一位置：整块贴在属性栏左边框外侧，收起后自然落在画布右缘 */
-.panel-toggle {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translate(-100%, -50%);
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--el-border-color);
-  border-right: none;
-  border-radius: 6px 0 0 6px;
-  background: var(--el-bg-color);
-  color: var(--el-text-color-secondary);
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.panel-toggle:hover {
-  color: var(--el-color-primary);
-  border-color: var(--el-color-primary);
+.designer:not(.diagram-theme) .body {
+  --diagram-line: var(--el-border-color-light);
+  --diagram-accent: var(--el-color-primary);
+  --diagram-paper: var(--el-bg-color);
+  --diagram-muted: var(--el-text-color-secondary);
+  --diagram-highlight: var(--el-color-primary-light-7);
 }
 
 .issue-list {

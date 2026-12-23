@@ -1,0 +1,22 @@
+.diagram-theme {
+  --diagram-accent: var(--workbench-accent, #0b5cad);
+  --diagram-paper: #fff;
+  --diagram-text: #0f172a;
+  --diagram-muted: #64748b;
+  --diagram-stroke: #475569;
+  --diagram-line: #cbd5e1;
+  --diagram-faint: #eef2f6;
+  --diagram-head: #f8fafc;
+  --diagram-highlight: color-mix(in srgb, var(--diagram-accent) 9%, var(--diagram-paper));
+}
+.diagram-theme.is-dark,
+.dark .diagram-theme {
+  --diagram-accent: var(--workbench-accent, #76baff);
+  --diagram-paper: #151d28;
+  --diagram-text: #e2e8f0;
+  --diagram-muted: #a3b0c6;
+  --diagram-stroke: #94a3b8;
+  --diagram-line: #3a485e;
+  --diagram-faint: #2d3748;
+  --diagram-head: #1e2631;
+}

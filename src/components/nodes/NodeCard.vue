@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
-import type { FlowNodeShape } from '@mbse/flow-canvas-vue'
+import { DiagramNode, type DiagramShape, type DiagramField } from '@/workbench'
 import { KIND_META, V1_KINDS } from '@/domain/kinds'
 import type { NodeKind, NodeVisualStatus } from '@/domain/types'
 import { ICON_ERROR, ICON_WARNING } from '@/components/canvas/issue-icons'
@@ -19,7 +19,8 @@ const props = withDefaults(
     id: string
     data: NodeCardData
     selected?: boolean
-    sdk?: FlowNodeShape
+    sdk?: DiagramShape
+    density?: 'compact' | 'minimal'
   }>(),
   { selected: false },
 )
@@ -124,6 +125,25 @@ const subtitle = computed(() => {
   return props.data.detail || '暂无说明'
 })
 
+const detail = computed(() => props.data.detail !== props.data.title ? props.data.detail : '')
+const fields = computed<DiagramField[]>(() => {
+  const rows = [{ key: 'mode', label: '处理方式', value: badge.value }]
+  if (detail.value) rows.unshift({ key: 'detail', label: '说明', value: detail.value })
+  return rows
+})
+const caption = computed(() => {
+  if (isStart.value) return subtitle.value
+  if (props.sdk === 'diamond') return `${meta.value.label} · ${badge.value}`
+  return props.data.title === meta.value.label ? badge.value : `${meta.value.label} · ${badge.value}`
+})
+const stroke = computed(() => {
+  if (props.data.trailState === 'dropped') return 'var(--diagram-muted)'
+  if (isSelected.value) return undefined
+  if (accent.value === 'waiting') return '#b45309'
+  if (accent.value === 'running' || props.data.flow === 'downstream') return '#1f7a4c'
+  return props.data.flow === 'upstream' ? 'var(--diagram-accent)' : undefined
+})
+
 const worst = computed(() => {
   if (issues.value.some((issue) => issue.level === 'error')) return 'error'
   return issues.value.length > 0 ? 'warning' : ''
@@ -150,50 +170,29 @@ const worst = computed(() => {
       '--status-bg': status?.bg ?? 'transparent',
     }"
   >
-    <template v-if="sdk">
-      <template v-if="sdk === 'card'">
-        <div class="block-head">
-          <span>«{{ meta.label }}»</span>
-          <strong :title="data.title">{{ data.title || '未命名节点' }}</strong>
-        </div>
-        <div v-if="data.detail && data.detail !== data.title" class="block-row">
-          <span>说明</span>
-          <span class="block-value" :title="subtitle">{{ subtitle }}</span>
-        </div>
-        <div class="block-row">
-          <span>处理方式</span>
-          <span class="block-value">{{ badge }}</span>
-        </div>
-      </template>
-      <template v-else-if="sdk === 'diamond'">
-        <svg class="role-shape" viewBox="0 0 164 84" preserveAspectRatio="none" aria-hidden="true">
-          <polygon points="82,1 162,42 82,83 2,42" />
-        </svg>
-        <div class="decision-name" :title="data.title + ' · ' + subtitle">
-          <strong>{{ data.title || '未命名节点' }}</strong>
-          <span>排查 · {{ badge }}</span>
-        </div>
-        <span v-if="data.detail && data.detail !== data.title" class="decision-detail"
-          :title="data.detail">{{ data.detail }}</span>
-      </template>
-      <template v-else>
-        <svg class="role-shape" viewBox="0 0 36 36" aria-hidden="true">
-          <circle v-if="!isStart" cx="18" cy="18" r="17" />
-          <circle class="solid" cx="18" cy="18" :r="isStart ? 16 : 11" />
-        </svg>
-        <div class="role-caption" :title="data.title + ' · ' + subtitle">
-          <strong>{{ data.title || meta.label }}</strong>
-          <span>{{ isStart ? subtitle : (data.title === meta.label ? badge : meta.label + ' · ' + badge) }}</span>
-        </div>
-      </template>
-      <div v-if="status || action" class="block-state">
+    <DiagramNode
+      v-if="sdk"
+      :shape="sdk"
+      :density="density"
+      :label="meta.label"
+      :title="data.title || (sdk === 'card' || sdk === 'diamond' ? '未命名节点' : meta.label)"
+      :tooltip="sdk === 'card' ? data.title : data.title + ' · ' + subtitle"
+      :fields="fields"
+      :detail="detail"
+      :caption="caption"
+      :selected="isSelected"
+      :stroke="stroke"
+      :emphasized="!!accent"
+      :dashed="data.trailState === 'dropped'"
+    >
+      <template v-if="status || action" #badges>
         <span v-if="status" class="status-tag">
           <span class="status-dot" />{{ status.text }}
         </span>
         <button v-if="action" type="button" class="node-action" :class="`tone-${action.tone}`"
           @pointerdown.stop @click.stop="emit('inspect')">{{ action.text }}</button>
-      </div>
-    </template>
+      </template>
+    </DiagramNode>
     <template v-else>
       <span class="stripe" />
       <span v-if="status" class="status-bar" :class="`bar-${data.status}`" />
@@ -382,130 +381,11 @@ const worst = computed(() => {
   background: transparent;
   box-shadow: none;
   color: var(--diagram-text);
-  --outline: var(--diagram-stroke);
-  --shape-fill: var(--diagram-paper);
-}
-
-.node-card[data-sdk].flow-upstream { --outline: var(--diagram-accent); }
-.node-card[data-sdk].flow-downstream { --outline: #1f7a4c; }
-.node-card[data-sdk].accent-running { --outline: #1f7a4c; }
-.node-card[data-sdk].accent-waiting { --outline: #b45309; }
-.node-card[data-sdk].is-selected {
-  --outline: var(--diagram-accent);
-  --shape-fill: var(--diagram-highlight);
 }
 
 .node-card[data-sdk]::before,
 .node-card[data-sdk]::after { display: none; }
-
-.node-card[data-sdk="card"] {
-  border-radius: 4px;
-  border: 1px solid var(--outline);
-  background: var(--diagram-paper);
-}
-
-.node-card[data-sdk="card"]:is(.is-selected,.accent-running,.accent-waiting) {
-  outline: 1px solid var(--outline);
-}
-
-.block-head,
-.block-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 27px;
-  padding: 0 9px;
-  white-space: nowrap;
-}
-
-.block-head {
-  background: var(--diagram-head);
-  border-bottom: 1px solid var(--diagram-line);
-  border-radius: 4px 4px 0 0;
-}
-
-.block-head span,
-.decision-name span,
-.role-caption span,
-.decision-detail {
-  font-size: 11px;
-  color: var(--diagram-muted);
-}
-
-.block-head strong,
-.role-caption strong,
-.role-caption span,
-.decision-detail,
-.block-value {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.block-head strong {
-  flex: 1;
-  text-align: center;
-  font-size: 14px;
-}
-
-.block-row { justify-content: space-between; }
-.block-head + .block-row:last-child { height: 54px; }
-.block-row + .block-row { border-top: 1px solid var(--diagram-faint); }
-.block-row > :first-child { flex: none; }
-.block-value { font-weight: 600; color: var(--diagram-accent); }
-
-.role-shape {
-  width: 100%;
-  height: 100%;
-  display: block;
-  fill: var(--shape-fill);
-  stroke: var(--outline);
-  stroke-width: 1.5;
-}
-
-.role-shape .solid { fill: var(--diagram-text); }
-.node-card[data-sdk]:is(.is-selected,.accent-waiting,.accent-running) .role-shape {
-  stroke-width: 2.5;
-}
-
-.decision-name,
-.role-caption,
-.decision-detail,
-.block-state {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  text-align: center;
-}
-
-.decision-name { top: 50%; transform: translate(-50%, -50%); width: 65%; }
-.decision-name strong {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: 14px;
-  line-height: 16px;
-  overflow-wrap: anywhere;
-}
-.decision-name span { display: block; line-height: 14px; }
-.role-caption { top: calc(100% + 3px); width: 136px; font-size: 14px; line-height: 18px; }
-.decision-detail { bottom: 100%; max-width: 100%; }
-.block-state {
-  bottom: calc(100% + 3px);
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  width: max-content;
-  white-space: nowrap;
-  background: var(--diagram-paper);
-}
-.decision-detail + .block-state { bottom: calc(100% + 16px); }
 .node-card[data-sdk].trail-unvisited:not(.is-selected) { opacity: 0.52; }
-.node-card[data-sdk].trail-dropped { border-style: dashed; --outline: var(--diagram-muted); }
-.trail-dropped .role-shape { stroke-dasharray: 5 3; }
-.node-card[data-sdk].trail-dropped .block-head { background: var(--diagram-faint); }
 
 .stripe {
   position: absolute;

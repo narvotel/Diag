@@ -1,14 +1,6 @@
 /* 对齐 DesignSoft 工作台的图框、图元与属性栏。作用域限于使用 SDK 的两个页面。 */
-:is(.designer, .page):has(.flow-canvas.is-sdk) {
-  --diagram-accent: var(--product-accent, #0b5cad);
-  --diagram-paper: #fff;
-  --diagram-text: #0f172a;
-  --diagram-muted: #64748b;
-  --diagram-stroke: #475569;
-  --diagram-line: #cbd5e1;
-  --diagram-faint: #eef2f6;
-  --diagram-head: #f8fafc;
-  --diagram-highlight: color-mix(in srgb, var(--diagram-accent) 9%, var(--diagram-paper));
+.diagram-theme {
+  --workbench-accent: var(--product-accent);
   --el-color-primary: var(--diagram-accent);
   --el-color-primary-light-9: var(--diagram-highlight);
   --el-border-radius-base: 2px;
@@ -19,61 +11,53 @@
   --el-text-color-regular: #334155;
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
-html.dark :is(.designer, .page):has(.flow-canvas.is-sdk) {
-  --diagram-accent: var(--product-accent, #76baff);
-  --diagram-paper: #151d28;
-  --diagram-text: #e2e8f0;
-  --diagram-muted: #a3b0c6;
-  --diagram-stroke: #94a3b8;
-  --diagram-line: #3a485e;
-  --diagram-faint: #2d3748;
-  --diagram-head: #1e2631;
+html.dark .diagram-theme {
   --el-text-color-regular: #cbd5e1;
 }
-:is(.designer, .page):has(.flow-canvas.is-sdk) > .app-header {
+.diagram-theme > .app-header {
   height: 30px;
   padding: 0 10px;
   gap: 14px;
   background: var(--diagram-head);
 }
-:is(.designer, .page):has(.flow-canvas.is-sdk) .app-header .brand {
+.diagram-theme .app-header .brand {
   font-size: 13px;
   padding-right: 14px;
   border-right: 1px solid var(--diagram-line);
 }
-:is(.designer, .page):has(.flow-canvas.is-sdk) .app-header .nav-item {
+.diagram-theme .app-header .nav-item {
   border-radius: 0;
   font-size: 12px;
   padding: 4px 8px;
 }
-:is(.designer, .page):has(.flow-canvas.is-sdk) > :is(.toolbar, .opsbar, .head) {
+.diagram-theme > :is(.toolbar, .opsbar, .head) {
   padding: 4px 10px;
   gap: 6px;
   min-height: 32px;
 }
-:is(.designer, .page):has(.flow-canvas.is-sdk) > :is(.toolbar, .opsbar, .head) .el-button {
+.diagram-theme > :is(.toolbar, .opsbar, .head) .el-button {
   height: 25px;
   padding: 0 9px;
   font-size: 12px;
   border-radius: 2px;
   margin-left: 0;
 }
-.designer:has(.flow-canvas.is-sdk) .opsbar { background: var(--diagram-head); }
-.designer:has(.flow-canvas.is-sdk) .panel .el-collapse-item__header {
+.designer.diagram-theme .opsbar { background: var(--diagram-head); }
+.designer.diagram-theme .panel .el-collapse-item__header {
   background: var(--diagram-head);
   border-block: 1px solid var(--diagram-line);
   height: 30px;
   padding: 0 8px;
   color: var(--diagram-text);
 }
-.designer:has(.flow-canvas.is-sdk) .panel .kind-label {
+.designer.diagram-theme .panel .kind-label {
   border: none;
   padding: 0;
   font-weight: 600;
   color: var(--diagram-text) !important;
 }
-.designer:has(.flow-canvas.is-sdk) .kind-label::before { content: '«'; }
-.designer:has(.flow-canvas.is-sdk) .kind-label::after { content: '»'; }
+.designer.diagram-theme .kind-label::before { content: '«'; }
+.designer.diagram-theme .kind-label::after { content: '»'; }
 
 .canvas-area .flow-canvas.is-sdk {
   --grid-line: color-mix(in srgb, var(--diagram-line) 62%, transparent);
@@ -192,14 +176,3 @@ html.dark :is(.designer, .page):has(.flow-canvas.is-sdk) {
   box-shadow: inset 0 0 0 2px var(--diagram-paper);
 }
 .flow-canvas.is-sdk .issue-global-pop { left: 0; top: 100%; }
-
-.flow-canvas.is-sdk .is-lod-mid .block-row { font-size: 14px; }
-.flow-canvas.is-sdk .is-lod-mid .block-head strong { font-size: 16px; }
-.flow-canvas.is-sdk .is-lod-mid .decision-name span { font-size: 13px; }
-.flow-canvas.is-sdk .is-lod-macro .block-row { display: none; }
-.flow-canvas.is-sdk .is-lod-macro .block-head { height: 100%; flex-direction: column; gap: 0; }
-.flow-canvas.is-sdk .is-lod-macro .block-head strong {
-  flex: none;
-  max-width: 100%;
-  font-size: 19px;
-}

@@ -135,6 +135,8 @@ python flow.py --mode parallel --max-parallel 2
 
 ## 7. 平台代码入口
 
+画布与面板开发参见[工作台组件化开发](工作台组件化开发.md)，其中列出公共接口、诊断职责、独立构建方式和 SDK 迁移步骤。
+
 | 职责 | 入口 |
 |---|---|
 | 契约与类型 | [spec.md](spec.md)、[types.ts](../src/domain/types.ts) |

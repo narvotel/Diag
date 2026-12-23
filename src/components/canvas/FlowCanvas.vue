@@ -21,6 +21,7 @@ import {
 import { Lock, Unlock } from '@element-plus/icons-vue'
 import '@mbse/flow-canvas-vue/styles.css'
 import { cardPresets, offsetPosition, projectGraph, useSdkView } from './sdkCanvas'
+import { useSdk } from './engine'
 import './sdkTheme.css'
 import SdkEdgeMark from './SdkEdgeMark.vue'
 import { Background } from '@vue-flow/background'
@@ -54,7 +55,6 @@ import { edgeTypes, type EdgeBranchData } from '@/components/edges'
 import { ICON_ERROR, ICON_WARNING } from './issue-icons'
 import NodePalette from './NodePalette.vue'
 
-const useSdk = import.meta.env.VITE_FLOW_CANVAS !== 'legacy'
 const NODE_WIDTH = 220
 const NODE_HEIGHT = useSdk ? 112 : 96
 const EDGE_COLOR = { yes: '#16a34a', no: '#dc2626', none: '#94a3b8', faded: '#cbd5e1' } as const
@@ -1193,6 +1193,10 @@ onBeforeUnmount(() => {
 })
 
 /** 缩放百分比给父组件的操作栏读数用，取整避免 99.999% 这种抖动 */
+const density = computed(() => {
+  const zoom = viewport.value.zoom
+  return zoom < 0.38 ? 'minimal' : zoom < 0.68 ? 'compact' : undefined
+})
 const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100))
 
 function resetZoom() {
@@ -1246,7 +1250,8 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
         <template #node="{ node, size }">
           <foreignObject :width="size.width" :height="size.height" overflow="visible">
             <NodeCard
-              :sdk="size.shape"
+              :sdk="size.shape === 'rectangle' || size.shape === 'bar' ? 'card' : size.shape"
+              :density="density"
               :id="node.id"
               :data="cardData.get(node.id)!"
               :selected="selectedIds.includes(node.id)"

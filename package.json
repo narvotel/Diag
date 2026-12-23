@@ -9,6 +9,7 @@
     "dev:lan": "vite --host 0.0.0.0",
     "build": "vue-tsc --noEmit && vite build",
     "type-check": "vue-tsc --noEmit",
+    "check:workbench": "vue-tsc -p tsconfig.workbench.json && node scripts/check-workbench.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

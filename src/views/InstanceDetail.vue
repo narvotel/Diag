@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import { WorkbenchLayout } from '@/workbench'
+import { useSdk } from '@/components/canvas/engine'
 import FlowCanvas from '@/components/canvas/FlowCanvas.vue'
 import PathList from '@/components/history/PathList.vue'
 import ExecutionTrace from '@/components/history/ExecutionTrace.vue'
@@ -243,7 +245,7 @@ function onInspect(nodeId: string): void {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'diagram-theme': useSdk }">
     <AppHeader />
 
     <div v-if="detail" class="head">
@@ -314,7 +316,7 @@ function onInspect(nodeId: string): void {
       class="banner"
     />
 
-    <div class="body">
+    <WorkbenchLayout class="body">
       <div class="canvas-area" v-loading="store.loading">
         <FlowCanvas
           v-if="detail && store.doc"
@@ -344,20 +346,22 @@ function onInspect(nodeId: string): void {
         </div>
       </div>
 
-      <aside class="aside">
-        <TaskPanel
-          v-if="detail && detail.status !== 'terminated'"
-          :reviews="store.pendingReviews"
-          :detail="detail"
-          :doc="store.doc"
-          :focus-node-id="selectedNodeId"
-          @select="onSelect"
-          @focus="focusCanvasNode"
-          @changed="reload"
-        />
-        <el-empty v-else-if="detail" description="诊断已终止，待办已取消" :image-size="60" />
-      </aside>
-    </div>
+      <template #right>
+        <aside class="aside">
+          <TaskPanel
+            v-if="detail && detail.status !== 'terminated'"
+            :reviews="store.pendingReviews"
+            :detail="detail"
+            :doc="store.doc"
+            :focus-node-id="selectedNodeId"
+            @select="onSelect"
+            @focus="focusCanvasNode"
+            @changed="reload"
+          />
+          <el-empty v-else-if="detail" description="诊断已终止，待办已取消" :image-size="60" />
+        </aside>
+      </template>
+    </WorkbenchLayout>
 
     <div class="bottom">
       <el-tabs v-model="activeTab" class="tabs">
@@ -473,16 +477,9 @@ function onInspect(nodeId: string): void {
   border-radius: 0;
 }
 
-.body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
 .canvas-area {
-  flex: 1;
-  min-width: 0;
-  position: relative;
+  position: absolute;
+  inset: 0;
   background: var(--el-bg-color-page);
 }
 
