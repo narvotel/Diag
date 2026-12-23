@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -112,7 +113,7 @@ def seal_projects(db, doc, expected=None):
     for name in sorted(projects_in(doc)):
         project = db.scalar(select(models.Project).where(models.Project.name == name))
         if project is None:
-            raise ValueError(f"接入工程不存在：{name}")
+            raise ValueError(f"工程未登记：{name}")
         source = Path(project.path).resolve()
         if source.is_relative_to(data_dir().resolve()):
             raise ValueError("接入工程不能位于平台运行数据目录中")
@@ -165,6 +166,33 @@ def write_release(directory, plan, resume=None):
     return plan
 
 
+def _check_snapshot_imports(doc, projects):
+    """Load only bound modules in the execution interpreter, before scheduling."""
+    from .slots import calls_in
+
+    modules = {name: set() for name in projects}
+    for _, call in calls_in(doc):
+        name = call.get("project")
+        if name in projects:
+            modules[name].add(call.get("module") or projects[name]["module"])
+
+    session = Path(__file__).resolve().parents[1] / "worker" / "session.py"
+    for name, spec in projects.items():
+        try:
+            result = subprocess.run(
+                [spec["python"], "-B", str(session), "--check-imports"],
+                input=json.dumps({**spec, "modules": sorted(modules[name])}).encode(),
+                cwd=spec["path"], capture_output=True, timeout=60,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(f"工程 {name} 执行副本加载失败：{exc}") from exc
+        if result.returncode:
+            message = (result.stdout or result.stderr).decode("utf-8", "replace").strip()
+            raise ValueError(f"工程 {name} 执行副本加载失败：{message[-1200:]}")
+
+
 def prepare(db, instance, release, runtime, resume=None):
     """Only execution creates a shared, content-checked source snapshot."""
     from .projects import resolve_python
@@ -180,6 +208,7 @@ def prepare(db, instance, release, runtime, resume=None):
             raise ValueError(f"工程 {name} 的执行副本与发布版本不符")
         projects[name] = {"name": name, "path": str(target), "module": project.module,
                           "python": resolve_python(project)}
+    _check_snapshot_imports(doc, projects)
     plan = write_release(directory, plan, resume)
     snapshot = db.get(models.Snapshot, instance.snapshot_id) if instance.snapshot_id else None
     configuration = {
@@ -218,7 +247,7 @@ def _release_modules(db, release, doc, storage: Path) -> Path:
     for name in sorted(projects_in(doc)):
         project = db.scalar(select(models.Project).where(models.Project.name == name))
         if project is None:
-            raise ValueError(f"接入工程不存在：{name}")
+            raise ValueError(f"工程未登记：{name}")
         key = hashlib.sha256(name.encode()).hexdigest()[:16]
         target = root / key
         if target.is_dir():

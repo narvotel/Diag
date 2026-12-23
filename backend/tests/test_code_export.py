@@ -1,4 +1,4 @@
-"""代码导出的边界：使用固定源码，不携带实例数据。"""
+"""实例固定生成物和外部依赖分离，运行输入和业务源码不得进入流程包。"""
 
 import json
 import sys
@@ -11,15 +11,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services import code_export
 
 
-def test_code_export_uses_snapshot_and_omits_runtime_data(tmp_path, monkeypatch):
+@pytest.fixture
+def locked_release(tmp_path, monkeypatch):
+    plan = {'sdk': {'projects': {'工程': {
+        'module': 'business', 'lock': {'Digest': 'version-pin'}, 'content': 'content-pin', 'refs': [],
+    }}}}
     monkeypatch.setattr(code_export, 'data_dir', lambda: tmp_path)
+    monkeypatch.setattr(code_export, 'checked_release', lambda db, release: (plan, {'nodes': []}))
+
+
+def write_artifacts(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'flow.py').write_text('from runtime.generated_runtime import main\n')
+    for name in code_export.SDK_FILES:
+        (directory / name).write_text('# frozen' if name.endswith('.py') else '{}')
+
+
+def test_code_export_uses_snapshot_and_omits_runtime_data(tmp_path, locked_release):
     directory = tmp_path / 'executions' / 'instance'
-    # 目录名故意与工程名无关：导出必须按生成时记录的 path 找，不能拿名字重算哈希
+    # 即使实例目录里有源码，也只导出获授权的流程生成物与依赖清单。
     module = directory / 'modules' / 'snapshot-code'
     runtime = directory / 'runtime'
     module.mkdir(parents=True)
     runtime.mkdir()
-    (directory / 'flow.py').write_text('from runtime.generated_runtime import main\n')
+    write_artifacts(directory)
     (runtime / 'generated_runtime.py').write_text('def main(): pass\n')
     (module / 'business.py').write_text('VERSION = "snapshot"\n')
     (module / 'types.pyi').write_text('class Result: ...\n')
@@ -36,14 +51,19 @@ def test_code_export_uses_snapshot_and_omits_runtime_data(tmp_path, monkeypatch)
     fields = [{'name': 'device', 'scope': 'global', 'type': 'text', 'default': 'PRIVATE_DEFAULT'},
               {'name': 'limit', 'scope': 'function', 'function': 'check', 'type': 'number'}]
 
-    with code_export.build_code_export('instance', fields) as stream, zipfile.ZipFile(stream) as archive:
+    with code_export.build_code_export(None, None, fields, 'instance') as stream, zipfile.ZipFile(stream) as archive:
         names = set(archive.namelist())
-        assert names == {'flow.py', 'runtime/generated_runtime.py',
-                         'modules/snapshot-code/business.py', 'modules/snapshot-code/types.pyi',
-                         'configuration.json', 'inputs.json', 'README.md'}
-        assert b'snapshot' in archive.read('modules/snapshot-code/business.py')
+        assert names == code_export.SDK_FILES | {'flow.py', 'runtime/generated_runtime.py',
+            'configuration.json', 'inputs.json', 'external-projects.json', 'README.md'}
+        assert archive.read('studio_program.py') == b'# frozen'
+        assert archive.read('flow.py').startswith(b'from runtime.generated_runtime')
         template = json.loads(archive.read('configuration.json'))
-        assert template['projects']['工程']['path'] == 'modules/snapshot-code'
+        dependency = json.loads(archive.read('external-projects.json'))['工程']
+        assert dependency['version'] == 'version-pin'
+        assert dependency['content'] == 'content-pin'
+        assert dependency['module'] == 'business'
+        assert dependency['path'] == template['projects']['工程']['path']
+        assert dependency['path'].startswith('modules/')
         assert template['projects']['工程']['python'] is None
         assert template['input'] == {'global': {'device': None}, 'scope': {'check': {'limit': None}}}
         for name in names:
@@ -51,45 +71,39 @@ def test_code_export_uses_snapshot_and_omits_runtime_data(tmp_path, monkeypatch)
     assert json.loads((directory / 'configuration.json').read_text()) == configuration
 
 
-def test_code_export_reports_missing_or_incomplete_code(tmp_path, monkeypatch):
-    monkeypatch.setattr(code_export, 'data_dir', lambda: tmp_path)
+def test_code_export_reports_missing_or_incomplete_code(tmp_path, locked_release):
+    def export():
+        return code_export.build_code_export(None, None, [], 'partial')
+
     with pytest.raises(ValueError, match='尚未生成'):
-        code_export.build_code_export('missing', [])
+        export()
     directory = tmp_path / 'executions' / 'partial'
-    directory.mkdir(parents=True)
-    (directory / 'flow.py').write_text('pass\n')
-    (directory / 'configuration.json').write_text('{"projects":{}}')
+    write_artifacts(directory)
     with pytest.raises(ValueError, match='代码目录缺失'):
-        code_export.build_code_export('partial', [])
+        export()
+    (directory / 'runtime').mkdir()
+    with pytest.raises(ValueError, match='没有 Python 源码'):
+        export()
+    (directory / 'studio_program.py').unlink()
+    with pytest.raises(ValueError, match='尚未生成'):
+        export()
 
 
-def test_code_export_rejects_source_outside_instance(tmp_path, monkeypatch):
-    monkeypatch.setattr(code_export, 'data_dir', lambda: tmp_path)
-    directory = tmp_path / 'executions' / 'escape'
-    (directory / 'runtime').mkdir(parents=True)
-    (directory / 'flow.py').write_text('pass\n')
+@pytest.mark.parametrize('external', [True, False], ids=['outside-instance', 'relative'])
+def test_export_never_follows_project_paths(tmp_path, locked_release, external):
+    directory = tmp_path / 'executions' / 'instance'
+    write_artifacts(directory)
+    (directory / 'runtime').mkdir()
     (directory / 'runtime' / 'generated_runtime.py').write_text('pass\n')
-    outside = tmp_path / 'outside'
-    outside.mkdir()
-    (outside / 'business.py').write_text('pass\n')
-    configuration = {'projects': {'工程': {'path': str(outside), 'module': 'business'}}}
-    (directory / 'configuration.json').write_text(json.dumps(configuration), encoding='utf-8')
-
-    with pytest.raises(ValueError, match='不在实例生成目录内'):
-        code_export.build_code_export('escape', [])
-
-
-def test_code_export_accepts_relative_source_path(tmp_path, monkeypatch):
-    monkeypatch.setattr(code_export, 'data_dir', lambda: tmp_path)
-    directory = tmp_path / 'executions' / 'relative'
-    module = directory / 'modules' / 'copy'
-    (directory / 'runtime').mkdir(parents=True)
+    module = tmp_path / 'outside' if external else directory / 'modules' / 'copy'
     module.mkdir(parents=True)
-    (directory / 'flow.py').write_text('pass\n')
-    (directory / 'runtime' / 'generated_runtime.py').write_text('pass\n')
-    (module / 'business.py').write_text('pass\n')
-    configuration = {'projects': {'工程': {'path': 'modules/copy', 'module': 'business'}}}
+    (module / 'business.py').write_text('PRIVATE_SOURCE')
+    path = str(module) if external else 'modules/copy'
+    configuration = {'projects': {'工程': {'path': path, 'module': 'business'}}}
     (directory / 'configuration.json').write_text(json.dumps(configuration), encoding='utf-8')
-
-    with code_export.build_code_export('relative', []) as stream, zipfile.ZipFile(stream) as archive:
-        assert 'modules/copy/business.py' in archive.namelist()
+    with code_export.build_code_export(None, None, [], 'instance') as stream, zipfile.ZipFile(stream) as archive:
+        assert not any(name.startswith('modules/') for name in archive.namelist())
+        assert all(b'PRIVATE_SOURCE' not in archive.read(name) for name in archive.namelist())
+        spec = json.loads(archive.read('configuration.json'))['projects']['工程']
+        assert spec['path'] != path
+        assert not Path(spec['path']).is_absolute()

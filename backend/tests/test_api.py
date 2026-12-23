@@ -364,13 +364,12 @@ def test_project_registration_and_discovery(client):
             "name": "冷却系统",
             "path": str(BACKEND_DIR / "no-such-project"),
             "module": "cooling.diagnosis",
-            "factory": "registry",
         },
     )
     assert created.status_code == 200, created.text
     project = created.json()
     assert project["name"] == "冷却系统"
-    assert project["factory"] == "registry"
+    assert "factory" not in project
     assert project["python"] is None
 
     assert [item["id"] for item in client.get("/api/projects").json()] == [project["id"]]
@@ -394,6 +393,41 @@ def test_project_registration_and_discovery(client):
     assert "error" in body
 
     assert client.get("/api/projects/missing/functions").status_code == 404
+
+
+def test_release_export_requires_unchanged_project_without_running(client, tmp_path, monkeypatch):
+    import io
+    import json
+    import zipfile
+
+    project = register_demo_project(client, tmp_path)
+    doc = composed_doc(project["name"], project["module"], "judge_voltage",
+                       inputs=[{"name": "voltage", "type": "number"}],
+                       arguments={"voltage": {"source": "input", "name": "voltage"}})
+    flow_id, release = seed_published(client, doc)
+    url = f"/api/releases/{release['id']}/code-export"
+    monkeypatch.setenv("OLIVE_SDK_GRANTS", "raw.probe")
+    denied = client.get(url)
+    assert denied.status_code == 409 and "node.use" in denied.json()["detail"]
+
+    monkeypatch.setenv("OLIVE_SDK_GRANTS", "node.use")
+    result = client.get(url)
+    assert result.status_code == 200, result.content[:200]
+    with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+        assert "studio_program.py" in archive.namelist()
+        assert "dependencies.json" in archive.namelist()
+        assert not any(name.startswith("modules/") for name in archive.namelist())
+        spec = json.loads(archive.read("external-projects.json"))[project["name"]]
+        assert spec["module"] == project["module"] and spec["version"]
+    assert client.get("/api/instances").json() == []
+
+    source = Path(project["path"]) / "cooling" / "diagnosis.py"
+    source.write_text("def judge_voltage(voltage): return True\n", encoding="utf-8")
+    for response in (client.get(url), client.post(f"/api/flows/{flow_id}/instances", json={
+        "releaseId": release["id"], "input": {"voltage": 230},
+    })):
+        assert response.status_code == 409 and "工程版本" in response.json()["detail"]
+    assert client.get("/api/instances").json() == []
 
 
 def test_instance_code_export(client):
@@ -424,16 +458,17 @@ def test_instance_code_export(client):
 def test_plain_class_project_catalog(client):
     project_dir = BACKEND_DIR.parent / 'examples' / 'composed-basic' / 'data_tools'
     created = client.post('/api/projects', json={
-        'name': '普通数据工程', 'path': str(project_dir), 'module': 'records',
+        'name': '普通数据工程', 'path': str(project_dir), 'module': '',
     })
     assert created.status_code == 200, created.text
     project_id = created.json()['id']
 
-    legacy = client.get(f'/api/projects/{project_id}/functions')
-    assert legacy.status_code == 200
-    assert legacy.json() == []
+    discovered = client.get(f'/api/projects/{project_id}/functions')
+    assert discovered.status_code == 200
+    assert {entry['module'] for entry in discovered.json()} == {'records'}
     catalog = client.get(f'/api/projects/{project_id}/functions?catalog=true&module=records')
     assert catalog.status_code == 200, catalog.text
+    assert discovered.json() == catalog.json()
     entries = {entry['name']: entry for entry in catalog.json()}
     assert {'Dataset', 'Dataset.from_file', 'Dataset.series'} <= entries.keys()
     assert entries['Dataset']['kind'] == 'constructor'

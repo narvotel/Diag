@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .engineering import invoke
+from .rules import needs_branch
 
 
 def digest(value):
@@ -18,7 +19,11 @@ def project_step(node_id, step):
             "meta": {"operation": "published", "interfaceId": "share." + pid,
                      "version": "v" + digest(step)[:24]}}
     nodes, edges, routes, exits = [task], [], {}, {}
-    for index, (branch, targets) in enumerate(sorted((step.get("next") or {"default": []}).items())):
+    # A valid decision can have no successor. Return an empty target list to
+    # the scheduler so it records route/no-successor, not a provider exception.
+    routes_by_branch = {"yes": [], "no": []} if needs_branch(step["kind"]) else {"default": []}
+    routes_by_branch.update(step.get("next") or {})
+    for index, (branch, targets) in enumerate(sorted(routes_by_branch.items())):
         port, end = f"route{index}", f"exit{index}"
         routes[branch] = port
         exits[end] = targets

@@ -39,6 +39,13 @@ def main() -> int:
     if len(sys.argv) < 2:
         _write({"id": None, "ok": False, "error": "缺少 config 路径参数"})
         return 2
+    if sys.argv[1] == "--check-imports":
+        config = json.load(sys.stdin)
+        with redirect_stdout(sys.stderr):
+            _bootstrap(config)
+            for module in config["modules"]:
+                importlib.import_module(module)
+        return 0
     with open(sys.argv[1], "r", encoding="utf-8-sig") as fh:
         config = json.load(fh)
 
@@ -143,7 +150,8 @@ def _force_utf8_stdio() -> None:
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        status = main()
     except BaseException:  # noqa: BLE001 - 启动失败也要给父进程一个可解析的响应
         _write({"id": None, "ok": False, "error": traceback.format_exc()})
-        sys.exit(1)
+        status = 1
+    sys.exit(status)
