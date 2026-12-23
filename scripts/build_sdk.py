@@ -9,12 +9,24 @@ ROOT = Path(__file__).resolve().parents[1]
 SDK_REV = "a4f175e067b1b11b3ee8515b5de9d8b02dd1dcce"
 
 
+def find_sdk_root() -> Path:
+    configured = os.environ.get("OLIVE_SDK_ROOT", "").strip()
+    candidates = ([Path(configured).expanduser()] if configured else
+                  [ROOT.parent / "SDK", ROOT.parent / "designsoft"])
+    for directory in candidates:
+        if (directory / ".git").exists() and (directory / "go" / "go.mod").is_file():
+            return directory.resolve()
+    searched = "、".join(str(path.resolve()) for path in candidates)
+    raise SystemExit(f"未找到包含 go/go.mod 的 SDK Git 仓库，已检查 {searched}。"
+                     "如使用其他目录，请将 OLIVE_SDK_ROOT 指向仓库根目录。")
+
+
 def build():
-    sdk = Path(os.environ.get("OLIVE_SDK_ROOT", ROOT.parent / "designsoft")).resolve()
+    sdk = find_sdk_root()
     actual = subprocess.check_output(["git", "-C", sdk, "rev-parse", "HEAD"], text=True).strip()
     dirty = subprocess.check_output(["git", "-C", sdk, "status", "--porcelain", "--", "go"])
     if actual != SDK_REV or dirty:
-        raise SystemExit(f"需要干净的 SDK {SDK_REV}，请检查 OLIVE_SDK_ROOT")
+        raise SystemExit(f"请检查 {sdk} 的 SDK 版本及 go 目录修改。需要提交 {SDK_REV}，当前为 {actual}")
     source = ROOT / "sdkbridge"
     output = ROOT / "backend/app/bin" / ("engineering.exe" if os.name == "nt" else "engineering")
     output.parent.mkdir(exist_ok=True)
