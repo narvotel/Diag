@@ -42,6 +42,7 @@ const cards = computed(() => displayNodes.value.map((node) => {
   return {
     id: node.id, ...node.computedPosition, ...node.dimensions,
     color: meta.color, kind: meta.label, branch: meta.branch,
+    round: data.kind === 'start' || meta.terminal,
     title: title.length > 8 ? title.slice(0, 7).join('') + '…' : title.join(''),
     faded: data.trailState === 'unvisited', selected: data.selected || node.selected,
   }
@@ -50,7 +51,7 @@ const cards = computed(() => displayNodes.value.map((node) => {
 function overviewLink(id: string, path: string, data?: EdgeBranchData) {
   return {
     id, path, faded: data?.faded,
-    color: data?.branch === 'yes' ? '#16a34a' : data?.branch === 'no' ? '#dc2626' : '#8292a6',
+    color: props.sdk ? 'var(--diagram-muted)' : data?.branch === 'yes' ? '#16a34a' : data?.branch === 'no' ? '#dc2626' : '#8292a6',
   }
 }
 
@@ -180,17 +181,29 @@ function navigate(event: KeyboardEvent) {
           v-for="card in cards" :key="card.id" :transform="`translate(${card.x} ${card.y})`"
           :opacity="card.faded ? 0.55 : 1"
         >
-          <rect
-            :width="card.width" :height="card.height" rx="8" class="card"
-            :stroke="card.selected ? 'var(--el-color-primary)' : 'var(--el-border-color-dark)'"
-            vector-effect="non-scaling-stroke"
-          />
-          <rect x="2" y="3" width="7" :height="Math.max(0, card.height - 6)" rx="3" :fill="card.color" />
-          <text x="16" :y="card.height * 0.34" :fill="card.color" font-size="17">{{ card.kind }}</text>
-          <text x="16" :y="card.height * 0.72" class="card-title">{{ card.title }}</text>
-          <template v-if="card.branch === 'yesno'">
-            <circle :cx="card.width" :cy="card.height * 0.34" r="5" fill="#16a34a" />
-            <circle :cx="card.width" :cy="card.height * 0.68" r="5" fill="#dc2626" />
+          <g v-if="sdk" :stroke="card.selected ? 'var(--diagram-accent)' : 'var(--diagram-muted)'"
+            :fill="card.selected ? 'var(--diagram-highlight)' : 'var(--diagram-paper)'" stroke-width="6">
+            <circle v-if="card.round" cx="18" cy="18" r="18" fill="var(--diagram-text)" />
+            <polygon v-else-if="card.branch === 'yesno'"
+              :points="`${card.width/2},0 ${card.width},${card.height/2} ${card.width/2},${card.height} 0,${card.height/2}`" />
+            <rect v-else :width="card.width" :height="card.height" rx="4" />
+            <text v-if="!card.round" :x="card.width/2" :y="card.height/2 + 9" stroke="none"
+              text-anchor="middle" fill="var(--diagram-text)" font-size="27">{{ card.kind }}</text>
+            <title>{{ card.title }}</title>
+          </g>
+          <template v-else>
+            <rect
+              :width="card.width" :height="card.height" rx="8" class="card"
+              :stroke="card.selected ? 'var(--el-color-primary)' : 'var(--el-border-color-dark)'"
+              vector-effect="non-scaling-stroke"
+            />
+            <rect x="2" y="3" width="7" :height="Math.max(0, card.height - 6)" rx="3" :fill="card.color" />
+            <text x="16" :y="card.height * 0.34" :fill="card.color" font-size="17">{{ card.kind }}</text>
+            <text x="16" :y="card.height * 0.72" class="card-title">{{ card.title }}</text>
+            <template v-if="card.branch === 'yesno'">
+              <circle :cx="card.width" :cy="card.height * 0.34" r="5" fill="#16a34a" />
+              <circle :cx="card.width" :cy="card.height * 0.68" r="5" fill="#dc2626" />
+            </template>
           </template>
         </g>
         <rect

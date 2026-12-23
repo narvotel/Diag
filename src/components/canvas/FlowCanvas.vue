@@ -12,6 +12,7 @@ import {
 } from '@vue-flow/core'
 import {
   FlowCanvas as SdkCanvas,
+  nodeBounds,
   type ConnectionFilter,
   type ConnectionResult,
   type FlowCanvasInstance,
@@ -19,7 +20,8 @@ import {
 } from '@mbse/flow-canvas-vue'
 import { Lock, Unlock } from '@element-plus/icons-vue'
 import '@mbse/flow-canvas-vue/styles.css'
-import { cardPresets, projectGraph, useSdkView } from './sdkCanvas'
+import { cardPresets, offsetPosition, projectGraph, useSdkView } from './sdkCanvas'
+import './sdkTheme.css'
 import SdkEdgeMark from './SdkEdgeMark.vue'
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
@@ -197,7 +199,8 @@ function sdkMove({ graphPositions }: NodeDragResult) {
   for (const [id, point] of Object.entries(graphPositions)) {
     const old = nodeMeta.get(id)
     if (!old || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue
-    nodeMeta.set(id, { ...old, position: { x: Math.round(point.x), y: Math.round(point.y) } })
+    const { x, y } = offsetPosition(old.kind, point, true)
+    nodeMeta.set(id, { ...old, position: { x: Math.round(x), y: Math.round(y) } })
   }
   projectAll(false)
   commit()
@@ -557,6 +560,21 @@ watch(
 
 /** 视口外的节点移进来；已在视口内时保持不动，避免点谁跳谁 */
 function centerOn(id: string, force = false) {
+  // SDK 会裁掉视口外的节点。用实际图形的包围盒判断可见性，避免点圆形入口时误平移。
+  if (useSdk) {
+    const projected = graph.value.nodes.find((item) => item.id === id)
+    if (!projected || !sdkRef.value) return
+    const box = nodeBounds(projected, cardPresets)
+    const { x, y, zoom } = sdkRef.value.getViewport()
+    const left = x + box.x * zoom
+    const top = y + box.y * zoom
+    if (force || left < 0 || top < 0
+        || left + box.width * zoom > dimensions.value.width
+        || top + box.height * zoom > dimensions.value.height) {
+      sdkRef.value.centerOn(id)
+    }
+    return
+  }
   // 只取取景需要的两个字段，也避开 Array.find 对 GraphNode 深层泛型的推导
   let node: { position: { x: number; y: number }; dimensions?: { width?: number; height?: number } } | undefined
   for (const item of nodes.value) {
@@ -1098,8 +1116,8 @@ function tipCreate(kind: NodeKind) {
     title: defaultTitle(kind),
     detail: '',
     position: {
-      x: Math.round(point.x + 48),
-      y: Math.round(point.y - NODE_HEIGHT / 2),
+      x: Math.round(point.x + (useSdk && state.branch === 'no' ? 158 : 48)),
+      y: Math.round(point.y - NODE_HEIGHT / 2 + (useSdk && state.branch === 'no' ? 84 : 0)),
     },
   }
   nodeMeta.set(node.id, node)
@@ -1190,6 +1208,7 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
     ref="wrapper"
     class="flow-canvas"
     :class="{
+      'is-sdk': useSdk,
       'is-readonly': readonly,
       'is-ctrl': !useSdk && ctrlHeld,
       'is-panning': panning,
@@ -1211,6 +1230,7 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
         :selected-node-ids="selectedIds"
         :readonly="readonly || locked"
         :snap-to-grid="false"
+        show-exit-labels
         :show-minimap="false"
         :connection-filter="connectionFilter"
         aria-label="诊断流程画布"
@@ -1226,7 +1246,7 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
         <template #node="{ node, size }">
           <foreignObject :width="size.width" :height="size.height" overflow="visible">
             <NodeCard
-              sdk
+              :sdk="size.shape"
               :id="node.id"
               :data="cardData.get(node.id)!"
               :selected="selectedIds.includes(node.id)"
@@ -1238,6 +1258,9 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
           <SdkEdgeMark :data="linkData.get(edge.id)!" :point="point" />
         </template>
       </SdkCanvas>
+      <div class="diagram-caption">
+        <span>[诊断流程]</span><strong>{{ doc.name }}</strong>
+      </div>
       <button
         v-if="!readonly"
         class="lock-drag"
@@ -1391,7 +1414,7 @@ defineExpose({ fitView, zoomPercent, zoomIn, zoomOut, resetZoom, focusNode })
 .sdk-stage :deep(.fc-canvas .fc-edge .fc-edge__label) { display: inline; }
 
 /* 设计页的左侧工具箱不能挡住适应画布后的入口和连线。 */
-.flow-canvas:not(.is-readonly) .sdk-stage { margin-left: 116px; }
+.flow-canvas:not(.is-readonly) .sdk-stage { margin-left: 152px; }
 
 /* 光标语义：空白处箭头，拖动画布时抓手，节点上是四向箭头，按住 Ctrl 一律抓手 */
 .flow-canvas :deep(.vue-flow__pane) {

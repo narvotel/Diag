@@ -1,0 +1,205 @@
+/* 对齐 DesignSoft 工作台的图框、图元与属性栏。作用域限于使用 SDK 的两个页面。 */
+:is(.designer, .page):has(.flow-canvas.is-sdk) {
+  --diagram-accent: var(--product-accent, #0b5cad);
+  --diagram-paper: #fff;
+  --diagram-text: #0f172a;
+  --diagram-muted: #64748b;
+  --diagram-stroke: #475569;
+  --diagram-line: #cbd5e1;
+  --diagram-faint: #eef2f6;
+  --diagram-head: #f8fafc;
+  --diagram-highlight: color-mix(in srgb, var(--diagram-accent) 9%, var(--diagram-paper));
+  --el-color-primary: var(--diagram-accent);
+  --el-color-primary-light-9: var(--diagram-highlight);
+  --el-border-radius-base: 2px;
+  --el-border-radius-small: 2px;
+  --el-border-color: var(--diagram-line);
+  --el-border-color-light: var(--diagram-line);
+  --el-text-color-primary: var(--diagram-text);
+  --el-text-color-regular: #334155;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+html.dark :is(.designer, .page):has(.flow-canvas.is-sdk) {
+  --diagram-accent: var(--product-accent, #76baff);
+  --diagram-paper: #151d28;
+  --diagram-text: #e2e8f0;
+  --diagram-muted: #a3b0c6;
+  --diagram-stroke: #94a3b8;
+  --diagram-line: #3a485e;
+  --diagram-faint: #2d3748;
+  --diagram-head: #1e2631;
+  --el-text-color-regular: #cbd5e1;
+}
+:is(.designer, .page):has(.flow-canvas.is-sdk) > .app-header {
+  height: 30px;
+  padding: 0 10px;
+  gap: 14px;
+  background: var(--diagram-head);
+}
+:is(.designer, .page):has(.flow-canvas.is-sdk) .app-header .brand {
+  font-size: 13px;
+  padding-right: 14px;
+  border-right: 1px solid var(--diagram-line);
+}
+:is(.designer, .page):has(.flow-canvas.is-sdk) .app-header .nav-item {
+  border-radius: 0;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+:is(.designer, .page):has(.flow-canvas.is-sdk) > :is(.toolbar, .opsbar, .head) {
+  padding: 4px 10px;
+  gap: 6px;
+  min-height: 32px;
+}
+:is(.designer, .page):has(.flow-canvas.is-sdk) > :is(.toolbar, .opsbar, .head) .el-button {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-radius: 2px;
+  margin-left: 0;
+}
+.designer:has(.flow-canvas.is-sdk) .opsbar { background: var(--diagram-head); }
+.designer:has(.flow-canvas.is-sdk) .panel .el-collapse-item__header {
+  background: var(--diagram-head);
+  border-block: 1px solid var(--diagram-line);
+  height: 30px;
+  padding: 0 8px;
+  color: var(--diagram-text);
+}
+.designer:has(.flow-canvas.is-sdk) .panel .kind-label {
+  border: none;
+  padding: 0;
+  font-weight: 600;
+  color: var(--diagram-text) !important;
+}
+.designer:has(.flow-canvas.is-sdk) .kind-label::before { content: '«'; }
+.designer:has(.flow-canvas.is-sdk) .kind-label::after { content: '»'; }
+
+.canvas-area .flow-canvas.is-sdk {
+  --grid-line: color-mix(in srgb, var(--diagram-line) 62%, transparent);
+  padding: 14px;
+  box-sizing: border-box;
+  background-color: var(--diagram-head);
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.flow-canvas.is-sdk .sdk-stage {
+  background: var(--diagram-paper);
+  outline: 1px solid var(--diagram-muted);
+}
+.flow-canvas.is-sdk .fc-canvas {
+  --fc-brand: var(--diagram-accent);
+  --fc-selection: var(--diagram-accent);
+  --fc-muted: var(--diagram-muted);
+  --fc-surface: var(--diagram-paper);
+  --fc-line: var(--diagram-line);
+  --fc-text: var(--diagram-text);
+  background: transparent;
+  font-family: inherit;
+}
+.flow-canvas.is-sdk .diagram-caption {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  gap: 6px;
+  height: 26px;
+  padding: 0 16px 0 10px;
+  max-width: 70%;
+  font-size: 12px;
+  color: var(--diagram-muted);
+  white-space: nowrap;
+  background: var(--diagram-head);
+  border-bottom: 1px solid var(--diagram-line);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  pointer-events: none;
+}
+.diagram-caption strong {
+  color: var(--diagram-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-canvas.is-sdk .fc-port .fc-port__square {
+  rx: 0;
+  stroke: var(--diagram-stroke);
+  stroke-width: 1.25px;
+  fill: var(--diagram-paper);
+}
+.flow-canvas.is-sdk .fc-port:hover .fc-port__square { fill: var(--diagram-accent); }
+.flow-canvas.is-sdk .fc-port.is-valid-target .fc-port__square { fill: #1f7a4c; }
+.flow-canvas.is-sdk .fc-port.is-invalid-target .fc-port__square { stroke: #c92a2a; }
+.flow-canvas.is-sdk .fc-canvas__controls button { border-color: transparent; }
+.flow-canvas.is-sdk .fc-port text { fill: var(--diagram-text); }
+.flow-canvas.is-sdk :is(.fc-canvas__controls, .fc-canvas__controls button, .lock-drag, .overview) {
+  box-shadow: none;
+  border-radius: 0;
+}
+.flow-canvas.is-sdk .sdk-overview { bottom: 26px; right: 26px; }
+.flow-canvas.is-sdk .palette-panel {
+  inset: 0 auto 0 0;
+  width: 152px;
+  margin: 0;
+  border-right: 1px solid var(--diagram-line);
+  background: var(--diagram-head);
+  padding: 0 6px;
+}
+.flow-canvas.is-sdk .palette-stack { width: 100%; }
+.flow-canvas.is-sdk .palette {
+  width: 100%;
+  padding: 0;
+  gap: 1px;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+.flow-canvas.is-sdk .palette-title {
+  color: var(--diagram-text);
+  padding: 6px 5px;
+  border-bottom: 1px solid var(--diagram-line);
+}
+.flow-canvas.is-sdk .palette-item {
+  border-radius: 0;
+  padding: 5px 9px;
+  gap: 9px;
+  color: var(--diagram-text);
+}
+.flow-canvas.is-sdk .palette-item:hover {
+  border-color: var(--diagram-accent);
+  background: var(--diagram-highlight);
+}
+.flow-canvas.is-sdk .palette-item .swatch {
+  background: transparent !important;
+  border-radius: 1px;
+  height: 9px;
+  width: 12px;
+  border: 1px solid var(--diagram-stroke);
+}
+.flow-canvas.is-sdk [data-kind="investigation"] .swatch {
+  transform: rotate(45deg);
+  width: 10px;
+  height: 10px;
+}
+.flow-canvas.is-sdk [data-kind="category"] .swatch {
+  background: linear-gradient(90deg, transparent 45%, var(--diagram-stroke) 45% 55%, transparent 55%) !important;
+}
+.flow-canvas.is-sdk :is([data-kind="problemSolved"], [data-kind="escalation"]) .swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--diagram-stroke) !important;
+  box-shadow: inset 0 0 0 2px var(--diagram-paper);
+}
+.flow-canvas.is-sdk .issue-global-pop { left: 0; top: 100%; }
+
+.flow-canvas.is-sdk .is-lod-mid .block-row { font-size: 14px; }
+.flow-canvas.is-sdk .is-lod-mid .block-head strong { font-size: 16px; }
+.flow-canvas.is-sdk .is-lod-mid .decision-name span { font-size: 13px; }
+.flow-canvas.is-sdk .is-lod-macro .block-row { display: none; }
+.flow-canvas.is-sdk .is-lod-macro .block-head { height: 100%; flex-direction: column; gap: 0; }
+.flow-canvas.is-sdk .is-lod-macro .block-head strong {
+  flex: none;
+  max-width: 100%;
+  font-size: 19px;
+}

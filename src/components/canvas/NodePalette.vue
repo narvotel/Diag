@@ -47,6 +47,7 @@ function onDragStart(event: DragEvent, kind: NodeKind) {
       <button
         type="button"
         class="palette-item"
+        :data-kind="kind"
         :disabled="disabled"
         :draggable="!disabled"
         @click="emit('add', kind)"

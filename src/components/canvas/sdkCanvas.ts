@@ -8,12 +8,33 @@ import type {
   Point,
   Viewport,
 } from '@mbse/flow-canvas-vue'
+import type { NodeKind } from '@/domain/types'
 import type { NodeCardData } from '@/components/nodes'
 import type { EdgeBranchData } from '@/components/edges'
 import { KIND_META } from '@/domain/kinds'
 
-export const cardPresets: FlowNodePresets = {
-  diagnosis: { shape: 'card', icon: 'none', width: 220, height: 112 },
+export const cardPresets = {
+  block: { role: 'process', shape: 'card', icon: 'none', width: 206, height: 84 },
+  decision: { role: 'decision', shape: 'diamond', width: 164, height: 84 },
+  entry: { role: 'start', shape: 'circle', width: 36, height: 36 },
+  exit: { role: 'end', shape: 'double-circle', width: 36, height: 36 },
+} satisfies FlowNodePresets
+
+function presetFor(kind: NodeKind) {
+  if (kind === 'start') return 'entry'
+  if (kind === 'problemSolved' || kind === 'escalation') return 'exit'
+  if (kind === 'investigation') return 'decision'
+  return 'block'
+}
+
+// 以原版卡片中心对齐各图形。逆变换只用于拖动，切换画布不改文档坐标。
+export function offsetPosition(kind: NodeKind, point: Point, inverse = false): Point {
+  const preset = cardPresets[presetFor(kind)]
+  const sign = inverse ? -1 : 1
+  return {
+    x: point.x + sign * (220 - preset.width) / 2,
+    y: point.y + sign * (112 - preset.height) / 2,
+  }
 }
 
 type Card = { id: string; position: Point; data?: NodeCardData; connectable?: unknown }
@@ -26,7 +47,7 @@ function ports(card: Card, data: NodeCardData): FlowPort[] {
   if (branch === 'yesno') {
     result.push(
       { id: 'yes', direction: 'out', side: 'right', label: '是' },
-      { id: 'no', direction: 'out', side: 'right', label: '否' },
+      { id: 'no', direction: 'out', side: 'bottom', label: '否' },
     )
   } else if (branch === 'single' && !(data.kind === 'start' && card.connectable === false)) {
     result.push({ id: 'out', direction: 'out', side: 'right' })
@@ -44,10 +65,11 @@ export function projectGraph(cards: Card[], links: Link[]): FlowGraph {
       const data = card.data!
       return {
         id: card.id,
-        title: data.title || '未命名节点',
-        position: { ...card.position },
+        // 完整标题由卡片和属性面板展示，限制 SDK 自动换行撑高图形。
+        title: Array.from(data.title || '未命名节点').slice(0, 16).join(''),
+        position: offsetPosition(data.kind, card.position),
         kind: data.kind,
-        preset: 'diagnosis',
+        preset: presetFor(data.kind),
         ports: ports(card, data),
       }
     }),

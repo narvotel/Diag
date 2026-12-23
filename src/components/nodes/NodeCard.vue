@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
+import type { FlowNodeShape } from '@mbse/flow-canvas-vue'
 import { KIND_META, V1_KINDS } from '@/domain/kinds'
 import type { NodeKind, NodeVisualStatus } from '@/domain/types'
 import { ICON_ERROR, ICON_WARNING } from '@/components/canvas/issue-icons'
@@ -18,7 +19,7 @@ const props = withDefaults(
     id: string
     data: NodeCardData
     selected?: boolean
-    sdk?: boolean
+    sdk?: FlowNodeShape
   }>(),
   { selected: false },
 )
@@ -132,7 +133,7 @@ const worst = computed(() => {
 <template>
   <div
     class="node-card"
-    :data-sdk="sdk || undefined"
+    :data-sdk="sdk"
     @contextmenu.prevent="openMenu"
     :class="[
       flowClass,
@@ -149,46 +150,89 @@ const worst = computed(() => {
       '--status-bg': status?.bg ?? 'transparent',
     }"
   >
-    <span class="stripe" />
-    <span v-if="status" class="status-bar" :class="`bar-${data.status}`" />
-
-    <Handle
-      v-if="!sdk"
-      id="in"
-      type="target"
-      :position="Position.Left"
-      class="h-in"
-      :class="{ 'is-hidden': !data.hasTarget }"
-    />
-
-    <div class="content">
-      <div class="row-head">
-        <span class="kind">{{ meta.label }}</span>
+    <template v-if="sdk">
+      <template v-if="sdk === 'card'">
+        <div class="block-head">
+          <span>«{{ meta.label }}»</span>
+          <strong :title="data.title">{{ data.title || '未命名节点' }}</strong>
+        </div>
+        <div v-if="data.detail && data.detail !== data.title" class="block-row">
+          <span>说明</span>
+          <span class="block-value" :title="subtitle">{{ subtitle }}</span>
+        </div>
+        <div class="block-row">
+          <span>处理方式</span>
+          <span class="block-value">{{ badge }}</span>
+        </div>
+      </template>
+      <template v-else-if="sdk === 'diamond'">
+        <svg class="role-shape" viewBox="0 0 164 84" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points="82,1 162,42 82,83 2,42" />
+        </svg>
+        <div class="decision-name" :title="data.title + ' · ' + subtitle">
+          <strong>{{ data.title || '未命名节点' }}</strong>
+          <span>排查 · {{ badge }}</span>
+        </div>
+        <span v-if="data.detail && data.detail !== data.title" class="decision-detail"
+          :title="data.detail">{{ data.detail }}</span>
+      </template>
+      <template v-else>
+        <svg class="role-shape" viewBox="0 0 36 36" aria-hidden="true">
+          <circle v-if="!isStart" cx="18" cy="18" r="17" />
+          <circle class="solid" cx="18" cy="18" :r="isStart ? 16 : 11" />
+        </svg>
+        <div class="role-caption" :title="data.title + ' · ' + subtitle">
+          <strong>{{ data.title || meta.label }}</strong>
+          <span>{{ isStart ? subtitle : (data.title === meta.label ? badge : meta.label + ' · ' + badge) }}</span>
+        </div>
+      </template>
+      <div v-if="status || action" class="block-state">
         <span v-if="status" class="status-tag">
-          <span class="status-dot" />
-          {{ status.text }}
+          <span class="status-dot" />{{ status.text }}
         </span>
+        <button v-if="action" type="button" class="node-action" :class="`tone-${action.tone}`"
+          @pointerdown.stop @click.stop="emit('inspect')">{{ action.text }}</button>
       </div>
-      <div class="title">{{ data.title || '未命名节点' }}</div>
-      <div class="detail" :class="{ 'is-param': isStart }">
-        {{ subtitle }}
+    </template>
+    <template v-else>
+      <span class="stripe" />
+      <span v-if="status" class="status-bar" :class="`bar-${data.status}`" />
+
+      <Handle
+        id="in"
+        type="target"
+        :position="Position.Left"
+        class="h-in"
+        :class="{ 'is-hidden': !data.hasTarget }"
+      />
+
+      <div class="content">
+        <div class="row-head">
+          <span class="kind">{{ meta.label }}</span>
+          <span v-if="status" class="status-tag">
+            <span class="status-dot" />
+            {{ status.text }}
+          </span>
+        </div>
+        <div class="title">{{ data.title || '未命名节点' }}</div>
+        <div class="detail" :class="{ 'is-param': isStart }">
+          {{ subtitle }}
+        </div>
+        <div v-if="!isStart || action" class="row-foot">
+          <span v-if="!isStart" class="badge" :class="{ 'is-auto': data.hasBinding }">{{ badge }}</span>
+          <!-- 不要加 .stop：点击要靠冒泡到 vue-flow 的 node-click，
+               由 FlowCanvas.onNodeClick 用 closest('.node-action') 区分「看详情」和「选中」 -->
+          <button
+            v-if="action"
+            type="button"
+            class="node-action"
+            :class="`tone-${action.tone}`"
+          >
+            {{ action.text }}
+          </button>
+        </div>
       </div>
-      <div v-if="!isStart || action" class="row-foot">
-        <span v-if="!isStart" class="badge" :class="{ 'is-auto': data.hasBinding }">{{ badge }}</span>
-        <!-- 不要加 .stop：点击要靠冒泡到 vue-flow 的 node-click，
-             由 FlowCanvas.onNodeClick 用 closest('.node-action') 区分「看详情」和「选中」 -->
-        <button
-          v-if="action"
-          type="button"
-          class="node-action"
-          @pointerdown="sdk && $event.stopPropagation()"
-          @click="sdk && emit('inspect')"
-          :class="`tone-${action.tone}`"
-        >
-          {{ action.text }}
-        </button>
-      </div>
-    </div>
+    </template>
 
     <div v-if="issues.length" class="issue-wrap" :class="worst">
       <span class="issue-badge">
@@ -211,9 +255,9 @@ const worst = computed(() => {
     </div>
 
 
-    <template v-if="meta.branch === 'yesno'">
-      <Handle v-if="!sdk" id="yes" type="source" :position="Position.Right" class="h-out h-yes" />
-      <Handle v-if="!sdk" id="no" type="source" :position="Position.Right" class="h-out h-no" />
+    <template v-if="!sdk && meta.branch === 'yesno'">
+      <Handle id="yes" type="source" :position="Position.Right" class="h-out h-yes" />
+      <Handle id="no" type="source" :position="Position.Right" class="h-out h-no" />
       <span class="branch-label branch-yes">是</span>
       <span class="branch-label branch-no">否</span>
     </template>
@@ -327,16 +371,141 @@ const worst = computed(() => {
     box-shadow 0.15s;
 }
 
+/* SDK 图形使用独立的内容布局，菜单和问题浮层仍由此组件管理。 */
 .node-card[data-sdk] {
   box-sizing: border-box;
+  width: 100%;
   height: 100%;
-  padding: 7px 18px 6px 12px;
-  border-radius: var(--node-radius, 8px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--diagram-text);
+  --outline: var(--diagram-stroke);
+  --shape-fill: var(--diagram-paper);
 }
 
-.node-card[data-sdk] .content { height: 100%; gap: 2px; }
-.node-card[data-sdk] .row-foot { margin: auto 6px 0 0; }
-.node-card[data-sdk] .branch-label { right: 6px; }
+.node-card[data-sdk].flow-upstream { --outline: var(--diagram-accent); }
+.node-card[data-sdk].flow-downstream { --outline: #1f7a4c; }
+.node-card[data-sdk].accent-running { --outline: #1f7a4c; }
+.node-card[data-sdk].accent-waiting { --outline: #b45309; }
+.node-card[data-sdk].is-selected {
+  --outline: var(--diagram-accent);
+  --shape-fill: var(--diagram-highlight);
+}
+
+.node-card[data-sdk]::before,
+.node-card[data-sdk]::after { display: none; }
+
+.node-card[data-sdk="card"] {
+  border-radius: 4px;
+  border: 1px solid var(--outline);
+  background: var(--diagram-paper);
+}
+
+.node-card[data-sdk="card"]:is(.is-selected,.accent-running,.accent-waiting) {
+  outline: 1px solid var(--outline);
+}
+
+.block-head,
+.block-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 27px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.block-head {
+  background: var(--diagram-head);
+  border-bottom: 1px solid var(--diagram-line);
+  border-radius: 4px 4px 0 0;
+}
+
+.block-head span,
+.decision-name span,
+.role-caption span,
+.decision-detail {
+  font-size: 11px;
+  color: var(--diagram-muted);
+}
+
+.block-head strong,
+.role-caption strong,
+.role-caption span,
+.decision-detail,
+.block-value {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.block-head strong {
+  flex: 1;
+  text-align: center;
+  font-size: 14px;
+}
+
+.block-row { justify-content: space-between; }
+.block-head + .block-row:last-child { height: 54px; }
+.block-row + .block-row { border-top: 1px solid var(--diagram-faint); }
+.block-row > :first-child { flex: none; }
+.block-value { font-weight: 600; color: var(--diagram-accent); }
+
+.role-shape {
+  width: 100%;
+  height: 100%;
+  display: block;
+  fill: var(--shape-fill);
+  stroke: var(--outline);
+  stroke-width: 1.5;
+}
+
+.role-shape .solid { fill: var(--diagram-text); }
+.node-card[data-sdk]:is(.is-selected,.accent-waiting,.accent-running) .role-shape {
+  stroke-width: 2.5;
+}
+
+.decision-name,
+.role-caption,
+.decision-detail,
+.block-state {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.decision-name { top: 50%; transform: translate(-50%, -50%); width: 65%; }
+.decision-name strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 14px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.decision-name span { display: block; line-height: 14px; }
+.role-caption { top: calc(100% + 3px); width: 136px; font-size: 14px; line-height: 18px; }
+.decision-detail { bottom: 100%; max-width: 100%; }
+.block-state {
+  bottom: calc(100% + 3px);
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+  background: var(--diagram-paper);
+}
+.decision-detail + .block-state { bottom: calc(100% + 16px); }
+.node-card[data-sdk].trail-unvisited:not(.is-selected) { opacity: 0.52; }
+.node-card[data-sdk].trail-dropped { border-style: dashed; --outline: var(--diagram-muted); }
+.trail-dropped .role-shape { stroke-dasharray: 5 3; }
+.node-card[data-sdk].trail-dropped .block-head { background: var(--diagram-faint); }
 
 .stripe {
   position: absolute;
