@@ -318,4 +318,11 @@ def read_release(release_id: str, db: Session = Depends(get_db)) -> ReleaseDetai
     if release is None:
         raise HTTPException(status_code=404, detail="发布版本不存在")
     revision = db.get(Revision, release.revision_id)
-    return make_release_detail(release, revision_doc(revision))
+    try:
+        doc = revision_doc(revision)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        # The immutable execution plan remains readable even without an editor projection.
+        doc = None
+    return make_release_detail(release, doc)

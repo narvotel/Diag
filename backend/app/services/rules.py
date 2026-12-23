@@ -93,7 +93,7 @@ INVESTIGATION_FIELDS = {
 # 与类型无关的节点字段：裁剪时一律保留。
 # attachments 虽然只在开始节点与排查节点上有编辑入口，但运行期任意人工节点都会把它
 # 当作参考材料下发（codegen 把整个节点塞进 meta），所以归通用，不随类型转换删除。
-COMMON_NODE_FIELDS = frozenset({"id", "kind", "title", "detail", "position", "attachments"})
+COMMON_NODE_FIELDS = frozenset({"id", "kind", "title", "detail", "position", "attachments", "pendingBindings"})
 
 # 每种节点类型允许的字段全集，发布时按它裁剪（trim_doc_fields）。
 # 节点类型转换只改 kind、旧字段原样保留，所以 doc 里会出现「结论带着排查的 fields」这类脏数据；

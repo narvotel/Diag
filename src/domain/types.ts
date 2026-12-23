@@ -91,6 +91,7 @@ export interface DocNode {
   kind: NodeKind
   title: string
   detail: string
+  pendingBindings?: { reasons: string[]; required: Array<keyof NodeSlots> }
   fields?: InvestigationFields
   attachments?: AttachmentRef[]
   slots?: NodeSlots

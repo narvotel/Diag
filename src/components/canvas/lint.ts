@@ -135,6 +135,10 @@ export function lintDoc(doc: FlowDoc): LintIssue[] {
     for (const item of Object.values((argument.fields as Record<string, unknown>) ?? {})) collectSources(item, names)
   }
   for (const node of nodes) {
+    if (node.pendingBindings) {
+      issues.push({ id: `node:${node.id}:pending`, nodeId: node.id, level: 'error',
+        message: '请在节点属性中核对待补充的接口和业务配置' })
+    }
     const slots = node.slots ?? {}
     // 槽位填不填不拦发布：只校验写下的文字与参数引用，槽位缺口留给运行时暴露
     if (previousIn(slots.process) && !slots.fetch) {

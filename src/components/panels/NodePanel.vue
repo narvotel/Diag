@@ -33,6 +33,13 @@ const emit = defineEmits<{
   (e: 'reorder', edgeId: string, delta: number): void
 }>()
 
+const canConfirmBindings = computed(() => props.node.pendingBindings?.required.every((slot) => {
+  const value = props.node.slots?.[slot]
+  const calls = Array.isArray(value) ? value : [value]
+  return calls.length > 0 && calls.every((call) =>
+    Boolean(call?.project && (call.interface || call.function) && !call.human))
+}))
+
 const meta = computed(() => KIND_META[props.node.kind])
 const fields = computed<InvestigationFields>(
   () => props.node.fields ?? { observation: '', acquisition: '', assessment: '' },
@@ -231,6 +238,11 @@ function patchRuntimeInputs(value: ManualField[]): void {
 
 <template>
   <div class="node-panel">
+    <el-alert v-if="node.pendingBindings" type="warning" title="待补充" :closable="false">
+      <div v-for="reason in node.pendingBindings.reasons" :key="reason">{{ reason }}</div>
+      <el-button v-if="!readonly" size="small" :disabled="!canConfirmBindings"
+        @click="emit('update', { pendingBindings: undefined })">已核对并补齐配置</el-button>
+    </el-alert>
     <div class="kind-row">
       <span class="kind-label" :style="{ borderColor: meta.color, color: meta.color }">
         {{ meta.label }}

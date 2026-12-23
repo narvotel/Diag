@@ -54,6 +54,9 @@ def validate_doc(
         if nid in nodes_by_id:
             issues.append(_issue(LEVEL_ERROR, f"节点 id 重复：{nid}", node_id=nid))
             continue
+        if node.get("pendingBindings"):
+            issues.append(_issue(LEVEL_ERROR if strict_binding else LEVEL_WARNING,
+                                 f"待补充：请在节点 {nid} 的属性中核对接口和业务配置", node_id=nid))
         nodes_by_id[nid] = node
     if not nodes_by_id:
         issues.append(_issue(LEVEL_ERROR, "文档至少需要一个排查节点"))
