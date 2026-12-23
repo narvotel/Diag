@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import { downloadFile } from '@/services/download'
 import { errorText } from '@/services/api'
 import {
   createProject,
@@ -41,6 +42,16 @@ const editingId = ref<string | null>(null)
 const editName = ref('')
 const editForm = ref({ path: '', module: '', python: '' })
 const deletingId = ref<string | null>(null)
+
+async function downloadSource(fn: ProjectFunction): Promise<void> {
+  if (!activeProject.value || !fn.module) return
+  const query = new URLSearchParams({ module: fn.module, interface: fn.name })
+  try {
+    await downloadFile(`/api/projects/${encodeURIComponent(activeProject.value.id)}/shared-source?${query}`, 'node-source.zip')
+  } catch (err) {
+    ElMessage.error(errorText(err, '共享源码导出失败'))
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -321,6 +332,7 @@ function signatureText(fn: ProjectFunction): string {
         <el-empty v-if="!functionsLoading && !functionsError && !functions.length" description="没有发现可用接口" :image-size="60" />
         <div v-for="fn in functions" :key="`${fn.module}:${fn.name}`" class="function">
           <div class="signature">{{ signatureText(fn) }}</div>
+          <el-button v-if="fn.shared" link @click="downloadSource(fn)">导出共享节点源码</el-button>
           <div v-if="fn.doc" class="doc">{{ fn.doc }}</div>
         </div>
       </div>

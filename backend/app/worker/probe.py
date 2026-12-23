@@ -111,7 +111,7 @@ def _describe(name: str, func) -> dict:
             "name": name,
             "params": [],
             "returns": "any",
-            "error": "无法读取签名",
+            "interfaceError": "无法读取签名",
         }
 
     params = []

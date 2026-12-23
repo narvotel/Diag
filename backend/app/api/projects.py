@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -107,8 +107,7 @@ def project_functions(project_id: str, db: Session = Depends(get_db),
     project = get_project_or_404(db, project_id)
     if catalog:
         result = probe({'name': project.name, 'path': project.path,
-                        'python': project.python, 'module': module or project.module,
-                        'catalog': True})
+                        'python': project.python, 'module': module or project.module})
         logger.info('普通接口发现 project=%s module=%s count=%s error=%s',
                     project.name, module or project.module, len(result.get('functions', [])),
                     result.get('error'))
@@ -116,3 +115,19 @@ def project_functions(project_id: str, db: Session = Depends(get_db),
             raise HTTPException(status_code=403 if '未授权' in result['error'] else 422, detail=result['error'])
         return [ProjectFunction(**item) for item in result['functions']]
     return _functions(project).functions
+
+
+@router.get("/projects/{project_id}/shared-source")
+def shared_source(project_id: str, module: str, interface: str, db: Session = Depends(get_db)):
+    from app.services.engineering import SDKError
+    from app.services.shared_nodes import source_bytes
+
+    project = get_project_or_404(db, project_id)
+    try:
+        data = source_bytes(project, module, interface)
+    except SDKError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="node-source.zip"'})

@@ -30,6 +30,7 @@ export interface ProjectFunctionParam {
 }
 
 export interface ProjectFunction {
+  shared?: boolean
   module?: string
   name: string
   doc?: string | null
@@ -97,6 +98,7 @@ function normalizeFunction(raw: unknown): ProjectFunction | null {
     : []
   return {
     name,
+    shared: item.shared === true,
     module: text(item.module),
     doc: text(item.doc) ?? text(item.description) ?? null,
     kind: text(item.kind),

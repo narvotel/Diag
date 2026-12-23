@@ -300,6 +300,7 @@ class ProjectParam(ApiModel):
 
 
 class ProjectFunction(ApiModel):
+    shared: bool = False
     module: str = ''
     name: str
     doc: str | None = None

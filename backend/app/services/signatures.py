@@ -13,8 +13,6 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-PROBE_TIMEOUT = 30.0
-
 
 def probe_doc(doc: dict) -> dict:
     """探测槽位引用的公开接口。
@@ -22,7 +20,7 @@ def probe_doc(doc: dict) -> dict:
     返回 {工程:模块:接口: [{"name","type","required","default"}...]}；
     单个工程探测失败时该工程记 {"error": "..."}。
     """
-    from .slots import calls_in, probe_slots
+    from .slots import probe_slots
 
     started = time.perf_counter()
     result = probe_slots(doc)
@@ -172,9 +170,3 @@ def _load_project(name: str):
                 db.close()
             except Exception:  # noqa: BLE001
                 pass
-
-
-def _probe_project(project) -> tuple[list[dict] | None, str]:
-    from .projects import probe
-    result = probe(project)
-    return result["functions"] or None, result.get("error") or ""

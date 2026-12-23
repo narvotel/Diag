@@ -11,11 +11,18 @@ import (
 	"time"
 
 	"designsoft.dev/sdk/catalog"
+	"designsoft.dev/sdk/composition"
 	"designsoft.dev/sdk/studiobridge"
 	"designsoft.dev/sdk/target"
 )
 
+type share struct {
+	Registry, Product, Consumer string
+	Ref                         composition.Ref
+}
+
 type request struct {
+	Share                        share
 	Op                           string
 	Root, Python, Script, Config string
 	Project, Revision            string
@@ -40,6 +47,22 @@ func handle(r request) (any, error) {
 	actor := principal()
 	var need catalog.Permission
 	switch r.Op {
+	case "resolve", "export":
+		shared := r.Share
+		registry, err := composition.LoadShareRegistry(shared.Registry)
+		if err != nil {
+			return nil, fmt.Errorf("无法读取 SDK 共享授权记录：%w", err)
+		}
+		grant, err := registry.Resolve(actor, shared.Product, shared.Ref.ProjectID, shared.Consumer, shared.Ref)
+		if err != nil {
+			return nil, fmt.Errorf("SDK 未授权调用共享节点 %s：%w", shared.Ref.NodeID, err)
+		}
+		if r.Op == "export" {
+			if err = registry.Export(actor, grant); err != nil {
+				return nil, fmt.Errorf("SDK 未授权导出共享节点源码 %s：%w", grant.NodeID, err)
+			}
+		}
+		return true, nil
 	case "discover":
 		d, err := catalog.DiscoverPython(r.Root)
 		if err != nil {

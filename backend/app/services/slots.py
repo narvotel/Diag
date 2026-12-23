@@ -225,6 +225,8 @@ def validate(doc, functions=None):
                 target = str(call.get("object") or "").strip()
                 if target and target not in objects:
                     errors.append(f"{label} 的{name}槽引用了未声明的对象：{target}")
+                elif target and objects[target].get("project") != call.get("project"):
+                    errors.append(f"{label} 的{name}槽与对象 {target} 所属工程不一致")
 
     for node in nodes:
         declared = {str(item.get("name")) for item in node.get("runtimeInputs") or []
@@ -272,10 +274,15 @@ def probe_slots(doc, projects=None):
         cache_key = (project_name, module)
         if cache_key not in catalogues:
             project = projects.get(project_name) if projects is not None else _load_project(project_name)
-            catalogues[cache_key] = probe({
-                "name": project_name, "path": project.path, "python": project.python,
-                "module": module or project.module, "catalog": True,
-            }) if project and (module or project.module) else {"error": "请重新选择接口以绑定模块"} if project else {"error": "工程未登记"}
+            if not project:
+                catalogues[cache_key] = {"error": "工程未登记"}
+            elif not (module or project.module):
+                catalogues[cache_key] = {"error": "请重新选择接口以绑定模块"}
+            else:
+                catalogues[cache_key] = probe({
+                    "name": project_name, "path": project.path, "python": project.python,
+                    "module": module or project.module,
+                })
         catalog = catalogues[cache_key]
         entry = next((item for item in catalog.get("functions", []) if item["name"] == interface), None)
         if key in result:

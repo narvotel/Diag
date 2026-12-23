@@ -252,7 +252,8 @@ class SlotRuntime:
         try:
             response = self._invoke(project, {
                 "op": "call", "module": call.get("module", ""),
-                "object": call.get("object") or "", "method": call.get("function", ""),
+                "object": call.get("object") or "",
+                "method": (call.get("interface") or call.get("function", "")).rsplit(".", 1)[-1],
                 "interface": call.get("interface") or call.get("function", ""),
                 "arguments": arguments, "fingerprint": call.get("fingerprint", ""),
             })

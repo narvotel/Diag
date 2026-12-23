@@ -258,6 +258,13 @@ class GeneratedRunner(Scheduler):
                 db.commit()
                 return {}
             if kind == "enter":
+                # A grant may be revoked while a branch is suspended for human input.
+                plan = self._plan(db, instance)
+                if any(spec["refs"] for spec in plan["sdk"]["projects"].values()):
+                    try:
+                        codegen.checked_release(db, db.get(models.Release, instance.release_id))
+                    except (ValueError, OSError) as exc:
+                        return {"error": str(exc)}
                 if token.status not in ("queued", "running"):
                     raise ValueError("该次到访已执行")
                 token.status, token.visited_at, token.updated_at = "running", now_iso(), now_iso()

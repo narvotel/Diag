@@ -206,11 +206,11 @@ def pick_bundle_dir() -> Path:
 
 
 def main() -> None:
-    from build_sdk import build
-    build()
     parser = argparse.ArgumentParser()
     parser.add_argument('--skip-build', action='store_true', help='复用已有 dist')
     args = parser.parse_args()
+    from build_sdk import build
+    build()
 
     if not args.skip_build or not (ROOT / 'dist' / 'index.html').is_file():
         build_frontend()

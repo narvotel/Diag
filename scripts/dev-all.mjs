@@ -358,6 +358,11 @@ if (!existsSync(python)) {
       '.venv/Scripts/python -m pip install -r requirements.txt',
   )
 }
+const engineering = join(sourceRoot, 'bin', isWin ? 'engineering.exe' : 'engineering')
+if (!existsSync(engineering)) {
+  const build = spawnSync(python, [join(here, 'build_sdk.py')], { cwd: projectRoot, stdio: 'inherit', windowsHide: true })
+  if (build.status !== 0) die('工程适配程序构建失败，请检查 Go 和 OLIVE_SDK_ROOT。详见 docs/工程接入.md')
+}
 if (!existsSync(viteBin)) {
   die(`找不到 Vite（${viteBin}）\n      先装前端依赖：pnpm install`)
 }

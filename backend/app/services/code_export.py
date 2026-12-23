@@ -56,7 +56,7 @@ def _archive(directory, plan, doc, inputs):
         relative = "modules/" + hashlib.sha256(name.encode()).hexdigest()[:16]
         normalized[name] = {"name": name, "module": spec["module"], "path": relative, "python": None}
         dependencies[name] = {"path": relative, "module": spec["module"],
-                              "version": spec["lock"]["Digest"], "content": spec["content"]}
+                              "references": spec["refs"], "version": spec["lock"]["Digest"], "content": spec["content"]}
     for root, prefix in roots:
         if not root.is_dir() or root.is_symlink():
             raise ValueError(f'代码目录缺失：{prefix}')

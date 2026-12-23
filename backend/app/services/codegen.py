@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import shutil
 import time
@@ -17,9 +16,8 @@ from app.db import data_dir
 from app.services.flow_format import expand
 from app.services.signatures import projects_in
 from .engineering import invoke
+from .shared_nodes import references
 from .sdk_flow import compile_python, digest, write_program
-
-logger = logging.getLogger(__name__)
 
 
 def penetrate(plan):
@@ -120,14 +118,15 @@ def seal_projects(db, doc, expected=None):
             raise ValueError("接入工程不能位于平台运行数据目录中")
         previous = expected[name] if expected is not None else {}
         try:
+            refs = references(project, doc)
             files = _source_inputs(source)
             lock = invoke("pin", project="p" + digest(project.id)[:32],
-                          revision=digest([project.module, project.python, files]),
+                          revision=digest([project.module, project.python, files, refs]),
                           root=str(source), python=resolve_python(project), inputs=sorted(files),
                           lock=previous.get("lock"))
         except (ValueError, OSError) as exc:
             raise ValueError(f"工程 {name}：{exc}") from exc
-        locks[name] = {"lock": lock, "content": digest(files), "module": project.module}
+        locks[name] = {"lock": lock, "content": digest(files), "module": project.module, "refs": refs}
     if expected is not None and expected != locks:
         raise ValueError("工程签名不符，请核对后重新发布")
     return locks
@@ -182,7 +181,7 @@ def prepare(db, instance, release, runtime, resume=None):
         projects[name] = {"name": name, "path": str(target), "module": project.module,
                           "python": resolve_python(project)}
     plan = write_release(directory, plan, resume)
-    snapshot = db.get(models.Snapshot, instance.snapshot_id)
+    snapshot = db.get(models.Snapshot, instance.snapshot_id) if instance.snapshot_id else None
     configuration = {
         "projects": projects, "runtime": runtime,
         "input": json.loads(snapshot.payload_json) if snapshot else {},

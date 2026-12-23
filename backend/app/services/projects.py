@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from app.db import BACKEND_DIR
-from .engineering import invoke
+from .engineering import invoke, SDKError
+from . import shared_nodes
 
 logger = logging.getLogger(__name__)
 
@@ -119,13 +120,31 @@ def probe(project: Any) -> dict[str, Any]:
         modules = discover(project)
         if not modules:
             return {"functions": [], "error": "SDK 未发现公开接口，请指定模块或检查工程路径"}
+        nodes = shared_nodes.entries(_field(project, "path"))
+        permitted, denied = set(), []
+        if nodes is not None:
+            for module, name in nodes:
+                if module in modules:
+                    try:
+                        shared_nodes.resolve(nodes, module, name)
+                        permitted.add((module, name))
+                    except SDKError as exc:
+                        denied.append(str(exc))
+            modules = sorted({m for m, _ in permitted})
+            if not modules:
+                raise SDKError("；".join(denied) or "该模块未配置 SDK 共享节点")
         config = {"path": str(Path(_field(project, "path")).resolve()), "modules": modules}
         with tempfile.TemporaryDirectory(prefix="engineering-") as folder:
             request = Path(folder) / "request.json"
             request.write_text(json.dumps(config), encoding="utf-8")
             output = invoke("probe", python=resolve_python(project), script=str(probe_script()),
                             config=str(request))
-        return _normalize(_extract_json(output))
+        result = _normalize(_extract_json(output))
+        if nodes is not None:
+            result["functions"] = [dict(f, shared=True) for f in result["functions"]
+                                   if (f["module"], f["name"]) in permitted]
+            result["error"] = "；".join(filter(None, [result["error"], *denied])) or None
+        return result
     except (ValueError, OSError) as exc:
         logger.warning("接口探测 %s: %s", _field(project, "name"), exc)
         return {"functions": [], "error": str(exc)}
