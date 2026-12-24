@@ -15,10 +15,12 @@ export type Parameter = {name:string;label:string;type:string;default?:unknown;r
 export type Binding = {managed?:{id:string;version:string};useCache?:boolean;project?:string;module?:string;interface?:string;arguments?:Record<string,unknown>;object?:string;view?:string;human?:boolean}
 export type Config = {parked?:Record<string,string>;detail?:string;inputs?:Parameter[];runtimeInputs?:Parameter[];slots?:{constructs?:Binding[];fetch?:Binding;process?:Binding;present?:Binding;decide?:Binding};attachments?:{hash:string;name:string}[]}
 export type Visit = {
+  Ended?:string
   ID:string;Node:string;Parent:string;Title:string;Kind:string;Mode:string;Status:string;Task:string;Reason:string;Route:string;Started:string;Generation:number;Current:boolean
-  Result?:{view?:{type:string;value:unknown};calls?:{slot:string;interface:string;cached?:boolean}[];result?:unknown;reason?:string}
+  Result?:{view?:{type:string;value:unknown};calls?:{slot:string;interface:string;cached?:boolean;project?:string;durationMs?:number;arguments?:Record<string,string>}[];result?:unknown;reason?:string;parameters?:Record<string,unknown>}
 }
-export type Trace = {ID:string;Flow:string;Name:string;Status:string;Release:string;Digest:string;Mode:string;Started:string;Note:string;Generation:number;Limit:number;Peak:number;Inputs:Record<string,unknown>;Visits:Visit[]}
+export type RunSummary = {ID:string;Flow:string;Name:string;Status:string;Release:string;Digest:string;Mode:string;Started:string;Ended?:string;Initiator?:string;ReleaseNumber?:number;VisitCount?:number|null}
+export type Trace = RunSummary & {Updated?:string;Note:string;Generation:number;Limit:number;Peak:number;Inputs:Record<string,unknown>;Visits:Visit[];Actions?:{At:string;Visit:string;Mode:string;Action:string;Choice:string}[]}
 export const modes:Record<string,string> = {manual:'手动诊断',serial:'自动串行',parallel:'自动并行'}
 export const stages:Record<string,string> = {
   done:'已完成',waiting:'待处理',running:'运行中',success:'已解决',terminated:'已终止',failed:'失败',escalated:'已上升',

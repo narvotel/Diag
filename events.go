@@ -10,6 +10,11 @@ import (
 )
 
 func (h *Host) writeRun(j *Journey) error {
+	j.VisitCount = len(j.Visits)
+	j.Updated = now()
+	if j.Ended == "" && j.Status != "running" && j.Status != "waiting" {
+		j.Ended = j.Updated
+	}
 	if err := h.path("runs", j.ID).put(j); err != nil {
 		return err
 	}

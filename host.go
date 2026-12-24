@@ -430,7 +430,7 @@ func (h *Host) command(r *http.Request) (any, error) {
 			return h.newFlow(text(body["name"]), dict(body["import"]))
 		}
 		if len(parts) == 3 && parts[2] == "runs" {
-			return h.start(context.Background(), id, cast[Command](body))
+			return h.start(context.WithoutCancel(r.Context()), id, cast[Command](body))
 		}
 		if len(parts) > 2 {
 			body["action"] = strings.Join(parts[2:], "/")
@@ -438,6 +438,9 @@ func (h *Host) command(r *http.Request) (any, error) {
 		return h.mutate(r.Context(), id, body)
 	case "GET runs":
 		if id == "" {
+			if r.URL.Query().Get("summary") == "1" {
+				return all[runSummary](h, "runs")
+			}
 			return h.runs()
 		}
 		return get[Trace](h.path("runs", id))
