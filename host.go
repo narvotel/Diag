@@ -419,6 +419,19 @@ func (h *Host) command(r *http.Request) (any, error) {
 	return nil, errors.New("未找到接口")
 }
 func (h *Host) handler(dir string) http.Handler {
+	return h.routes(dir, nil)
+}
+
+// handlerWithSSO 供企业版启动入口注入已初始化的适配器。缺少适配器时禁止降级为本地模式。
+func (h *Host) handlerWithSSO(dir string, provider SSOProvider) http.Handler {
+	if provider == nil {
+		panic("SSO 模式必须配置身份适配器")
+	}
+	return h.routes(dir, provider)
+}
+
+func (h *Host) routes(dir string, provider SSOProvider) http.Handler {
+	local := sync.OnceValues(h.localSession)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/packages/", h.packages)
 	mux.HandleFunc("GET /api/runs/{id}/events", h.events)
@@ -432,7 +445,23 @@ func (h *Host) handler(dir string) http.Handler {
 			}
 		}()
 		r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
-		r = authenticate(w, r)
+		if provider == nil {
+			actor, err := local()
+			if err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(obj{"error": "本地身份初始化失败，请检查工作目录后重启服务"})
+				return
+			}
+			r = withSession(r, actor)
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/api/identity" {
+			mode := "local"
+			if provider != nil {
+				mode = "sso"
+			}
+			json.NewEncoder(w).Encode(obj{"mode": mode, "displayName": identity(r.Context()).label})
+			return
+		}
 		result, e := h.command(r)
 		if f, ok := result.(Flow); ok {
 			f.Mine = f.Lease != "" && f.Lease == identity(r.Context()).key
@@ -472,7 +501,14 @@ func (h *Host) handler(dir string) http.Handler {
 		}
 		sendAsset(w, r, b)
 	})
-	mux.Handle("/", http.FileServer(http.Dir(dir)))
+	// 企业模式统一保护业务接口、附件、导入导出和事件流。静态页面仍可加载。
+	var api http.Handler = mux
+	if provider != nil {
+		api = requireSSO(provider, mux)
+	}
+	root := http.NewServeMux()
+	root.Handle("/api/", api)
+	root.Handle("/", http.FileServer(http.Dir(dir)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, _, _ := net.SplitHostPort(r.Host)
 		if name != "127.0.0.1" && name != "localhost" && name != "::1" {
@@ -487,7 +523,7 @@ func (h *Host) handler(dir string) http.Handler {
 			}
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		mux.ServeHTTP(w, r)
+		root.ServeHTTP(w, r)
 	})
 }
 func openHost(dir, python string, sources []Source) (*Host, error) {

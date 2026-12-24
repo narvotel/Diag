@@ -1,47 +1,13 @@
 package main
 
 import (
-	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
-
-type session struct {
-	label, key string
-	admin      bool
-}
-type sessionKey struct{}
-
-func identity(ctx context.Context) session {
-	if s, ok := ctx.Value(sessionKey{}).(session); ok {
-		return s
-	}
-	return session{"本地", "internal", false}
-}
-func authenticate(w http.ResponseWriter, r *http.Request) *http.Request {
-	secret := os.Getenv("DIAG_ADMIN_TOKEN")
-	admin := secret != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) == 1
-	key := r.Header.Get("X-Diag-Session")
-	if key == "" {
-		if c, e := r.Cookie("diag_session"); e == nil {
-			key = c.Value
-		} else {
-			key = uid()
-			http.SetCookie(w, &http.Cookie{Name: "diag_session", Value: key, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		}
-	}
-	label := strings.TrimSpace(r.Header.Get("X-Diag-Editor"))
-	if label == "" {
-		label = "本地-" + hash([]byte(key))[:6]
-	}
-	return r.WithContext(context.WithValue(r.Context(), sessionKey{}, session{label, hash([]byte(key)), admin}))
-}
 
 func (h *Host) writeRun(j *Journey) error {
 	if err := h.path("runs", j.ID).put(j); err != nil {

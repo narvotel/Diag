@@ -33,12 +33,11 @@ export const decl = (t:NodeType):StudioDefinition => {
   return {id,name:t.name,category:'诊断',version:'1',operation:t.key,fields:t.fields,
     node:{id,kind:t.key,title:t.name,ports:t.ports,position:{x:0,y:0},meta:{category:'诊断',operation:t.key,definitionId:id,version:'1'}}}
 }
-const session=sessionStorage.getItem('diag.session')||crypto.randomUUID()
-sessionStorage.setItem('diag.session',session)
+// 编辑身份由宿主解析，管理和审核凭据仍按标签页隔离。
 export type Role='admin'|'review'
 export const token=(role:Role)=>sessionStorage.getItem('diag.'+role)||''
-export async function api<T>(path:string, body?:unknown,role?:Role,method=body===undefined?'GET':'POST'):Promise<T>{
-  const headers:Record<string,string>={'X-Diag-Session':session}
+export async function api<T>(path:string,body?:unknown,role?:Role,method=body===undefined?'GET':'POST'):Promise<T>{
+  const headers:Record<string,string>={}
   if(role&&token(role))headers.Authorization='Bearer '+token(role)
   if(body!==undefined && !(body instanceof Blob))headers['Content-Type']='application/json'
   const response=await fetch('/api/'+path,{method,headers,body:body instanceof Blob?body:JSON.stringify(body)})
