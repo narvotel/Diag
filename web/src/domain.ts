@@ -8,9 +8,9 @@ export type Catalog = {
   profile:{types:NodeType[];policy:StudioStoreOptions['policy']}
   sources:{name:string;module:string;exports:string[];found:string[];healthy:boolean}[]
 }
-export type Row = {owner?:string;id:string;name:string;folder:string;stamp:string;working:boolean;updated:string;trashed:boolean;size:number;count:number}
+export type Row = {owner?:string;id:string;name:string;folder:string;stamp:string;working:boolean;shared?:boolean;updated:string;published?:string;trashed:boolean;trashedAt?:string;size:number;count:number}
 export type Release = {ID:string;Number:number;Process:Process;Created:string;Note:string;Digest:string;Probe:{required?:string[];defaults?:Record<string,unknown>}}
-export type Flow = {Mine?:boolean;Owner?:string;ID:string;Head:Process;Working:Process|null;Stamp:string;Folder:string;Releases:Release[];Trashed:boolean}
+export type Flow = {Mine?:boolean;Owner?:string;ID:string;Head:Process;Shared?:Process;Working:Process|null;Stamp:string;Folder:string;Releases:Release[];Trashed:boolean}
 export type Parameter = {name:string;label:string;type:string;default?:unknown;required?:boolean}
 export type Binding = {managed?:{id:string;version:string};useCache?:boolean;project?:string;module?:string;interface?:string;arguments?:Record<string,unknown>;object?:string;view?:string;human?:boolean}
 export type Config = {parked?:Record<string,string>;detail?:string;inputs?:Parameter[];runtimeInputs?:Parameter[];slots?:{constructs?:Binding[];fetch?:Binding;process?:Binding;present?:Binding;decide?:Binding};attachments?:{hash:string;name:string}[]}

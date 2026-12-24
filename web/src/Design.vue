@@ -24,14 +24,14 @@ const blocked=ref(false)
 const foreign=computed(()=>!!flow.value.Owner&&!flow.value.Mine)
 const locked=computed(()=>blocked.value||foreign.value)
 const admin=ref(!!token('admin'))
-const base=(flow.value.Mine&&flow.value.Working) || flow.value.Head
+const base=(flow.value.Mine&&flow.value.Working) || flow.value.Shared || flow.value.Head
 const endpoint='flows/'+flow.value.ID
 async function change(action:string, body:Record<string,unknown>={}){
   const result=await api<Flow|{issues:Issue[]}>(endpoint+'/'+action,{stamp:flow.value.Stamp,...body},action.startsWith('admin/')?'admin':undefined,action==='working'?'PUT':'POST')
   if('issues' in result){
     server.value=result.issues
     pane.value='检查'
-    throw Error('发布被阻断，请处理模型问题')
+    throw Error('请先处理模型问题，未完成时可选择“保存并解锁”')
   }
   flow.value=result
 }
@@ -61,13 +61,18 @@ async function sync(){
   const stamp=flow.value.Stamp
   try{
     const latest=await api<Flow>(endpoint)
-    if(disposed||pending||busy.value||flow.value.Stamp!==stamp||latest.Stamp===stamp)return
-    if(flow.value.Mine||dirty.value){
+    if(disposed||pending||busy.value||flow.value.Stamp!==stamp)return
+    if(latest.Stamp===stamp&&!!latest.Mine===!!flow.value.Mine)return
+    if(dirty.value){
       blocked.value=true
       flow.value=latest
       error.value='持锁状态已变化，请先导出本地副本再重新载入'
-    }else if(latest.Owner)flow.value=latest
-    else emit('reopen',latest)
+      return
+    }
+    // 同一用户的其他窗口也能暂存。切换工作副本时必须连同画布一起载入，防止旧内容覆盖新修订。
+    if(latest.Mine||flow.value.Mine||!latest.Owner||JSON.stringify(latest.Shared)!==JSON.stringify(flow.value.Shared)){
+      emit('reopen',latest)
+    }else flow.value=latest
   }catch(e){error.value=fail(e)}
 }
 async function reopen(){
@@ -194,7 +199,7 @@ watch(proc,()=>{
   emit('changed',dirty.value)
   if(!flow.value.Mine&&!pending)void serialize(checkout).catch(e=>error.value=fail(e))
   autoTimer=window.setTimeout(()=>{
-    if(!disposed&&!locked.value&&!busy.value)void native.save().then(()=>emit('changed',dirty.value))
+    if(!disposed&&!locked.value&&!busy.value&&(dirty.value||flow.value.Mine))void native.save().then(()=>emit('changed',dirty.value))
   },2000)
 },{deep:true,flush:'post'})
 watch(node,(n,prev)=>{if(n?.id!==prev?.id){focusSlot.value='';if(!launch.value&&pane.value!=='版本')pane.value='节点'}})
@@ -215,12 +220,19 @@ async function operate(action:string,release=''){
     }
     if(locked.value)return
     await queue
-    if(action==='save'&&!dirty.value&&!flow.value.Mine)return
+    if((action==='save'||action==='handoff')&&!dirty.value&&!flow.value.Mine)return
     if(dirty.value||flow.value.Mine){
       if(await native.save()!=='saved'||dirty.value)return
       emit('changed',false)
     }
     if(action==='save')return
+    if(action==='handoff'){
+      await serialize(()=>change('handoff'))
+      clearTimeout(autoTimer)
+      message.value='已保存共享草稿 · 已释放编辑锁'
+      return
+    }
+    if(flow.value.Shared&&!flow.value.Mine)await serialize(checkout)
     if(flow.value.Mine){
       await serialize(()=>change('commit'))
       message.value='提交成功 · 已释放编辑锁'
@@ -285,7 +297,7 @@ onBeforeUnmount(()=>{
 <template>
   <div class="design" :class="{wider:pane==='接入'}">
     <div v-if="locked" class="lock-banner line">
-      <b>只读</b><span class="grow">{{foreign?'工作副本由 '+flow.Owner+' 持有':'持锁状态已变更'}} · {{error||'当前显示已提交版本'}}</span>
+      <b>只读</b><span class="grow">{{foreign?'工作副本由 '+flow.Owner+' 持有':'持锁状态已变更'}} · {{error||(flow.Shared?'当前显示共享草稿':'当前显示已提交版本')}}</span>
       <DsButton @click="reopen">重新载入</DsButton>
       <Access @change="admin=!!token('admin')"/>
       <DsButton v-if="foreign" :disabled="!admin||busy" @click="operate('admin/commit')">管理员代存</DsButton>
@@ -293,12 +305,13 @@ onBeforeUnmount(()=>{
     </div>
     <div class="tools">
       <DsInput aria-label="流程名称" :readonly="locked||busy" :model-value="proc.graph.name" @update:model-value="native.renameProcess(proc.graph.id,$event)" />
-      <span class="sub">{{locked?'只读':dirty?'已修改':flow.Mine?'持锁编辑':'只读 · 首改自动检出'}}</span>
+      <span class="sub">{{locked?'只读':dirty?'已修改':flow.Mine?'持锁编辑':flow.Shared?'共享草稿 · 未提交':'只读 · 首改自动检出'}}</span>
       <DsButton :disabled="locked||busy||!canUndo" @click="native.undo()">撤销</DsButton>
       <DsButton :disabled="locked||busy||!canRedo" @click="native.redo()">重做</DsButton>
       <DsButton @click="download(proc.graph.name||'diag',native.snapshotDraft())">导出</DsButton>
       <DsButton :disabled="locked||busy||!dirty&&!flow.Mine" @click="operate('save')" title="保存工作副本 · Ctrl+S">保存</DsButton>
-      <DsButton :disabled="locked||busy||!dirty&&!flow.Mine" @click="operate('commit')">提交</DsButton>
+      <DsButton :disabled="locked||busy||!dirty&&!flow.Mine" @click="operate('handoff')" title="允许未完成的流程保存为共享草稿，其他人可继续编辑。不会提交或发布。">保存并解锁</DsButton>
+      <DsButton :disabled="locked||busy||!dirty&&!flow.Mine&&!flow.Shared" @click="operate('commit')">提交</DsButton>
       <span class="grow notice" role="status" :class="{bad:!!(error||directoryError)}" :title="error||directoryError||message">{{error||directoryError||message}}</span>
       <DsButton @click="pane='检查'">检查 {{diagnostics.length}}</DsButton>
       <DsButton @click="pane='版本'">发布与版本 {{flow.Releases.length}}</DsButton>
@@ -313,6 +326,7 @@ onBeforeUnmount(()=>{
       <section class="scroll">
         <div v-if="pane==='版本'" class="stack">
           <h3>发布新版本</h3>
+          <small v-if="flow.Shared">共享草稿尚未提交。发布时会先校验并提交当前内容。</small>
           <DsInput placeholder="本次修订说明" v-model="note"/>
           <DsButton variant="primary" :disabled="busy||locked" @click="operate('publish')">保存、校验并发布</DsButton>
           <DsButton v-if="flow.Mine&&!locked" @click="operate('discard')">放弃工作副本</DsButton>

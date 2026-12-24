@@ -42,6 +42,8 @@ type Flow struct {
 	Trashed                    bool
 	Head                       sdk.Process
 	Working                    *sdk.Process
+	Shared                     *sdk.Process `json:",omitempty"`
+	TrashedAt                  string       `json:",omitempty"`
 	Owner                      string
 	Lease                      string `json:",omitempty"`
 	Releases                   []Release
@@ -109,7 +111,15 @@ func (h *Host) flows() ([]obj, error) {
 	}
 	result := []obj{}
 	for _, f := range flows {
-		result = append(result, obj{"owner": f.Owner, "id": f.ID, "name": f.Head.Graph.Name, "folder": f.Folder, "updated": f.Updated, "stamp": f.Stamp, "working": f.Working != nil, "trashed": f.Trashed, "count": len(f.Releases), "size": len(f.Head.Graph.Nodes)})
+		current := &f.Head
+		if f.Shared != nil {
+			current = f.Shared
+		}
+		row := obj{"owner": f.Owner, "id": f.ID, "name": current.Graph.Name, "folder": f.Folder, "updated": f.Updated, "stamp": f.Stamp, "working": f.Working != nil, "shared": f.Shared != nil, "trashed": f.Trashed, "trashedAt": f.TrashedAt, "count": len(f.Releases), "size": len(current.Graph.Nodes)}
+		if n := len(f.Releases); n > 0 {
+			row["published"] = f.Releases[n-1].Created
+		}
+		result = append(result, row)
 	}
 	return result, nil
 }
@@ -141,7 +151,7 @@ func (h *Host) freeze(ctx context.Context, r Release) (FileSet, error) {
 	return files, path.put(files)
 }
 func (h *Host) publish(ctx context.Context, f *Flow, note string) ([]sdk.Issue, error) {
-	if f.Working != nil {
+	if f.Working != nil || f.Shared != nil {
 		return nil, errors.New("请先提交工作副本")
 	}
 	id := uid()
@@ -201,6 +211,9 @@ func (h *Host) mutate(ctx context.Context, id string, body obj) (any, error) {
 	if f.Trashed && action != "restore" {
 		return nil, errors.New("流程在回收站")
 	}
+	if f.Shared != nil && f.Working == nil && (action == "working" || action == "save") {
+		return nil, errors.New("请先检出共享草稿")
+	}
 	if action == "save" && f.Working != nil {
 		action = "commit"
 	}
@@ -209,6 +222,13 @@ func (h *Host) mutate(ctx context.Context, id string, body obj) (any, error) {
 		f.Lease = actor.key
 	}
 	switch action {
+	case "handoff":
+		// 共享草稿与已提交版本分开保存。交接和解锁由同一次修订写入完成。
+		if f.Working == nil || f.Lease == "" || f.Lease != actor.key {
+			return nil, errors.New("仅当前持锁人可以移交工作副本")
+		}
+		f.Shared = f.Working
+		f.Working = nil
 	case "commit", "admin/commit":
 		if f.Working == nil {
 			return nil, errors.New("尚未检出")
@@ -223,13 +243,16 @@ func (h *Host) mutate(ctx context.Context, id string, body obj) (any, error) {
 		if strings.TrimSpace(f.Working.Graph.Name) == "" {
 			return nil, errors.New("流程名称不能为空")
 		}
-		if _, issues := validate(*f.Working, "commit"); len(issues) > 0 {
+		// 仅检查当前类型使用的字段，转回旧类型时仍可找回原配置。
+		active := publication(*f.Working)
+		if _, issues := validate(active, "commit"); len(issues) > 0 {
 			return obj{"issues": issues}, nil
 		}
-		if _, _, e = h.probe(ctx, *f.Working, "commit"); e != nil {
+		if _, _, e = h.probe(ctx, active, "commit"); e != nil {
 			return nil, e
 		}
 		f.Head = *f.Working
+		f.Shared = nil
 		f.Working = nil
 
 	case "working", "save", "validate":
@@ -269,8 +292,10 @@ func (h *Host) mutate(ctx context.Context, id string, body obj) (any, error) {
 		}
 	case "trash":
 		f.Trashed = true
+		f.TrashedAt = now()
 	case "restore":
 		f.Trashed = false
+		f.TrashedAt = ""
 	case "discard", "admin/discard":
 		f.Working = nil
 	case "checkout":
@@ -278,6 +303,9 @@ func (h *Host) mutate(ctx context.Context, id string, body obj) (any, error) {
 			return nil, errors.New("已有工作副本")
 		}
 		draft := f.Head
+		if f.Shared != nil {
+			draft = *f.Shared
+		}
 		if rev := text(body["release"]); rev != "" {
 			r, e := f.find(rev)
 			if e != nil {
