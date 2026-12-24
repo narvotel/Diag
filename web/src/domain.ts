@@ -11,7 +11,7 @@ export type Catalog = {
 export type Row = {owner?:string;id:string;name:string;folder:string;stamp:string;working:boolean;shared?:boolean;updated:string;published?:string;trashed:boolean;trashedAt?:string;size:number;count:number}
 export type Release = {ID:string;Number:number;Process:Process;Created:string;Note:string;Digest:string;Probe:{required?:string[];defaults?:Record<string,unknown>}}
 export type Flow = {Mine?:boolean;Owner?:string;ID:string;Head:Process;Shared?:Process;Working:Process|null;Stamp:string;Folder:string;Releases:Release[];Trashed:boolean}
-export type Parameter = {name:string;label:string;type:string;default?:unknown;required?:boolean}
+export type Parameter = {name:string;label:string;type:string;default?:unknown;required?:boolean;min?:number;max?:number}
 export type Binding = {managed?:{id:string;version:string};useCache?:boolean;project?:string;module?:string;interface?:string;arguments?:Record<string,unknown>;object?:string;view?:string;human?:boolean}
 export type Config = {parked?:Record<string,string>;detail?:string;inputs?:Parameter[];runtimeInputs?:Parameter[];slots?:{constructs?:Binding[];fetch?:Binding;process?:Binding;present?:Binding;decide?:Binding};attachments?:{hash:string;name:string}[]}
 export type Visit = {
@@ -54,10 +54,8 @@ export function download(name:string,data:unknown){
   setTimeout(()=>URL.revokeObjectURL(url),2000)
 }
 export const fail = (e:unknown) => e instanceof Error ? e.message : String(e)
-export async function upload(file:File){
-  const {hash}=await api<{hash:string}>('files/',file)
-  return {name:file.name,hash}
-}
+export const assetURL=(file:{hash:string;name:string})=>'/api/files/'+encodeURIComponent(file.hash)+'?name='+encodeURIComponent(file.name)
+export const previewable=(name:string)=>/\.(png|jpe?g|gif|webp|pdf|txt|csv)$/i.test(name)
 export async function savePackage(kind:'flow'|'code',id:string){
   const response=await fetch('/api/packages/'+kind+'/'+id)
   if(!response.ok)throw Error((await response.json()).error)

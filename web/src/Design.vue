@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { nextTick,computed, ref, onBeforeUnmount, onMounted, watch, shallowRef } from 'vue'
+import { nextTick,computed, provide, ref, onBeforeUnmount, onMounted, watch, shallowRef } from 'vue'
 import { WorkbenchShell, createCoreContribution, createStudioStore, DsInput, DsButton, StudioFieldControl,
   type StudioStore, type StudioDraft, type WorkbenchContribution } from '@mbse/studio-vue'
-import { api, clone, config, decl, download, fail, upload, rootOf, token,
+import { api, clone, config, decl, download, fail, assetURL, rootOf, token,
   type Flow, type Catalog, type Issue, type Config } from './domain'
 import {usePalette} from './palette'
 import Slots from './Slots.vue'
-import UploadButton from './UploadButton.vue'
+import FileUpload from './FileUpload.vue'
+import AssetPreview from './AssetPreview.vue'
 import Access from './Access.vue'
-import {ask,type Directory} from './ui'
+import {ask,uploadCount,type Directory} from './ui'
 import Launch from './Launch.vue'
 
 const props = defineProps<{initial:Flow;catalog:Catalog;theme:'light'|'dark'}>()
@@ -19,6 +20,8 @@ const {editorTypes}=createCoreContribution()
 const contributions:WorkbenchContribution[]=[{id:'diag',editorTypes:editorTypes?.filter(t=>t.type==='flow')}]
 const busy=ref(false), message=ref(''), error=ref(''), note=ref(''), server=ref<Issue[]>([])
 const pane=ref('节点')
+const uploads=ref(0)
+provide(uploadCount,uploads)
 const directory=shallowRef<Directory[]>([])
 const blocked=ref(false)
 const foreign=computed(()=>!!flow.value.Owner&&!flow.value.Mine)
@@ -57,11 +60,11 @@ async function checkout(){
   if(!flow.value.Mine)await change('checkout')
 }
 async function sync(){
-  if(pending||busy.value||disposed||blocked.value)return
+  if(pending||busy.value||disposed||blocked.value||uploads.value)return
   const stamp=flow.value.Stamp
   try{
     const latest=await api<Flow>(endpoint)
-    if(disposed||pending||busy.value||flow.value.Stamp!==stamp)return
+    if(disposed||pending||busy.value||uploads.value||flow.value.Stamp!==stamp)return
     if(latest.Stamp===stamp&&!!latest.Mine===!!flow.value.Mine)return
     if(dirty.value){
       blocked.value=true
@@ -167,12 +170,8 @@ function reorder(edge:string,by:number){
     if(i>=0 && j>=0) [list[i],list[j]]=[list[j],list[i]]
   },'调整排查优先级')
 }
-async function attach(e:File){
-  const id=node.value?.id
-  try{
-    const file=await upload(e)
-    if(file && id===node.value?.id) update({...cfg.value,attachments:[...(cfg.value.attachments||[]),file]})
-  }catch(e){error.value=fail(e)}
+function attach(file:{name:string;hash:string}){
+  update({...cfg.value,attachments:[...(cfg.value.attachments||[]),file]})
 }
 let generation=0, timer:number
 async function check(draft:StudioDraft,seq:number){
@@ -206,6 +205,7 @@ watch(node,(n,prev)=>{if(n?.id!==prev?.id){focusSlot.value='';if(!launch.value&&
 const launch=ref(false)
 async function operate(action:string,release=''){
   if(busy.value)return
+  if(uploads.value){error.value='请先完成或取消文件上传';return}
   busy.value=true
   error.value=''
   message.value=''
@@ -368,8 +368,12 @@ onBeforeUnmount(()=>{
             </div>
           </template>
           <h3>现场资料</h3>
-          <div v-for="(f,i) in cfg.attachments" :key="i" class="line"><a class="grow" :href="'/api/files/'+f.hash" download>{{f.name}}</a><DsButton @click="update({...cfg,attachments:cfg.attachments?.filter((_,j)=>j!==i)})">移除</DsButton></div>
-          <UploadButton label="添加资料" @pick="attach"/>
+          <div v-for="(f,i) in cfg.attachments" :key="f.hash+i" class="line">
+            <a class="grow" :href="assetURL(f)" :download="f.name">{{f.name}}</a>
+            <AssetPreview :file="f"/>
+            <DsButton @click="update({...cfg,attachments:cfg.attachments?.filter((_,j)=>j!==i)})">移除</DsButton>
+          </div>
+          <FileUpload :key="node.id" label="添加资料" @done="attach"/>
         </fieldset>
         <p v-if="error" class="bad">{{error}}</p>
       </section>

@@ -1,4 +1,6 @@
-import {shallowRef} from 'vue'
+import {shallowRef,type InjectionKey,type Ref} from 'vue'
+
+export const uploadCount:InjectionKey<Ref<number>>=Symbol('uploadCount')
 type Request={title:string;message?:string;label?:string;value?:string;choices?:{value:string;text:string}[];ok?:string;danger?:boolean}
 export const dialog=shallowRef<Request & {done:(s:string|null)=>void}>()
 export function ask(data:Request){
