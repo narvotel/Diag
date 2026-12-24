@@ -143,7 +143,7 @@ function openSlot(target:string){
   })
 }
 const inspector=ref<HTMLElement>()
-const {allDefinitions,insertDefinition,summary,describe}=usePalette(native,types,directory,(info,target)=>{
+const {allDefinitions,quickInsertFilter,insertDefinition,summary,describe}=usePalette(native,types,directory,(info,target)=>{
   nextTick(()=>{
     if(disposed)return
     message.value=info
@@ -385,7 +385,7 @@ onBeforeUnmount(()=>{
     </div>
     <section class="canvas-host" @mouseover="describe" @focusin="describe" :inert="busy">
       <WorkbenchShell :store="store" :contributions="contributions" chrome-mode="embedded" :diagram-frame="{kind:'diag',context:'[诊断流程]'}"
-        :embedded-options="{hideToolbar:true,hideTabbar:true,hideSubflowFold:true,hideDataAction:true,dockTabIds:[],paletteFlat:false,raiseSelectionEdges:true,revealSelection:true,edgeRouting}" :theme="theme" brand="#0B5CAD" :radius="0" density="compact" />
+        :embedded-options="{hideToolbar:true,hideTabbar:true,hideSubflowFold:true,hideDataAction:true,dockTabIds:[],paletteFlat:false,raiseSelectionEdges:true,revealSelection:true,edgeRouting,quickInsertFilter}" :theme="theme" brand="#0B5CAD" :radius="0" density="compact" />
       <FlowFocus :graph="proc.graph" :types-by-kind="typesByKind" :selection="native.selectedNodeIds.value" @jump="locate" @clear="native.selectNodes([])"/>
     </section>
     <aside v-show="!collapsed" ref="inspector" class="inspector">
