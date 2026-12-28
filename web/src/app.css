@@ -13,8 +13,8 @@
 .product * {box-sizing:border-box}
 .mast,.tools,.line,.mast nav,.inspector nav,.identity,.import {display:flex;align-items:center;gap:8px}
 .product .mast {height:42px;background:var(--surface);flex:none;padding:0 14px;border-bottom:1px solid var(--line)}
-.identity {font-weight:700;font-size:18px;color:var(--brand);text-decoration:none;letter-spacing:.3px;padding-right:18px}
-.identity svg {width:26px;height:26px}
+.mast .identity {flex:none;margin-right:10px;padding:2px 5px;background:#fff}
+.mast .identity img {display:block;width:auto;height:30px}
 .product .mast nav,.inspector nav {height:100%;gap:0}
 .product .mast nav a,.inspector nav button {
   display:grid;place-items:center;padding:0 16px;text-decoration:none;color:var(--muted);font:inherit;

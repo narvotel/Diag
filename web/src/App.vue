@@ -163,7 +163,9 @@ function toggle(){
 <template>
   <main class="product ds-shell" :data-theme="theme" data-density="compact">
     <header class="mast">
-      <a href="#flows" class="identity"><svg viewBox="0 0 28 28"><path d="M2 14h6l4-10 5 20 4-10h5" stroke="currentColor" stroke-width="2.4" fill="none"/></svg>Diag</a>
+      <a href="#flows" class="identity" aria-label="OcapLive 流程库">
+        <img src="./assets/OcapLive-LOGO.png" alt="OcapLive" width="1391" height="436">
+      </a>
       <nav><a v-for="(label,k) in tabs" :key="k" :href="'#'+k" :aria-current="route===k||(k==='flows'&&route==='design')||(k==='runs'&&route==='run')">{{label}}</a></nav>
       <span class="grow"/>
       <span class="sub">本地工作区</span>
